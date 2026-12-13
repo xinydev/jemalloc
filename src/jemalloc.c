@@ -1814,19 +1814,8 @@ do_realloc_nonnull_zero(void *ptr) {
 		 */
 		return do_rallocx(ptr, 1, MALLOCX_TCACHE_NONE, true);
 	} else if (opt_zero_realloc_action == zero_realloc_action_free) {
-		UTRACE(ptr, 0, 0);
-		if (unlikely(dealloc_no_tsd(ptr))) {
-			return NULL;
-		}
-		tsd_t *tsd = tsd_fetch();
-		check_entry_exit_locking(tsd_tsdn(tsd));
-
-		tcache_t *tcache = tcache_get_from_ind(tsd,
-		    TCACHE_IND_AUTOMATIC, /* slow */ true,
-		    /* is_alloc */ false);
-		ifree(tsd, ptr, tcache, true);
-
-		check_entry_exit_locking(tsd_tsdn(tsd));
+		/* Honor the same errno and TSD teardown rules as free(). */
+		free_default(ptr);
 		return NULL;
 	} else {
 		safety_check_fail(
