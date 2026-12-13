@@ -1588,8 +1588,6 @@ arena_new(tsdn_t *tsdn, unsigned ind, const arena_config_t *config) {
 	}
 
 	arena->base = base;
-	/* Set arena before creating background threads. */
-	arena_set(ind, arena);
 	arena->ind = ind;
 
 	/* Init the name. */
@@ -1616,6 +1614,12 @@ arena_new(tsdn_t *tsdn, unsigned ind, const arena_config_t *config) {
 			goto label_error;
 		}
 	}
+
+	/*
+	 * arena_get() can see the arena without taking arenas_lock.  Publish
+	 * only after all fields are initialized and no failure paths remain.
+	 */
+	arena_set(ind, arena);
 
 	/* We don't support reentrancy for arena 0 bootstrapping. */
 	if (ind != 0) {

@@ -672,6 +672,14 @@ background_thread_create(tsd_t *tsd, unsigned arena_ind) {
 
 	bool ret;
 	malloc_mutex_lock(tsd_tsdn(tsd), &background_thread_lock);
+	/*
+	 * A toggle between HPA initialization and arena publication would
+	 * have missed this shard.  Synchronize with toggles under the same
+	 * lock they use when updating all published arenas.
+	 */
+	arena_t *arena = arena_get(tsd_tsdn(tsd), arena_ind, false);
+	pa_shard_set_deferral_allowed(tsd_tsdn(tsd), &arena->pa_shard,
+	    background_thread_enabled());
 	ret = background_thread_create_locked(tsd, arena_ind);
 	malloc_mutex_unlock(tsd_tsdn(tsd), &background_thread_lock);
 

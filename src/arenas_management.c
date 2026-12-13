@@ -113,9 +113,6 @@ arena_init_locked(tsdn_t *tsdn, unsigned ind, const arena_config_t *config) {
 	if (ind >= MALLOCX_ARENA_LIMIT) {
 		return NULL;
 	}
-	if (ind == narenas_total_get()) {
-		narenas_total_inc();
-	}
 
 	/*
 	 * Another thread may have already initialized arenas[ind] if it's an
@@ -129,7 +126,9 @@ arena_init_locked(tsdn_t *tsdn, unsigned ind, const arena_config_t *config) {
 
 	/* Actually initialize the arena. */
 	arena = arena_new(tsdn, ind, config);
-
+	if (arena != NULL && ind == narenas_total_get()) {
+		narenas_total_inc();
+	}
 	return arena;
 }
 
@@ -158,7 +157,9 @@ arena_init(tsdn_t *tsdn, unsigned ind, const arena_config_t *config) {
 	arena = arena_init_locked(tsdn, ind, config);
 	malloc_mutex_unlock(tsdn, &arenas_lock);
 
-	arena_new_create_background_thread(tsdn, ind);
+	if (arena != NULL) {
+		arena_new_create_background_thread(tsdn, ind);
+	}
 
 	return arena;
 }

@@ -53,6 +53,29 @@ TEST_BEGIN(test_arena_set_roundtrip) {
 }
 TEST_END
 
+static void *
+arena_alloc_fail(extent_hooks_t *hooks, void *addr, size_t size,
+    size_t alignment, bool *zero, bool *commit, unsigned ind) {
+	return NULL;
+}
+
+TEST_BEGIN(test_arena_init_failure) {
+	tsdn_t        *tsdn = tsd_tsdn(tsd_fetch());
+	unsigned       ind = narenas_total_get();
+	arena_config_t config = arena_config_default;
+	extent_hooks_t hooks = *config.extent_hooks;
+	hooks.alloc = arena_alloc_fail;
+	config.extent_hooks = &hooks;
+
+	expect_ptr_null(arena_init(tsdn, ind, &config),
+	    "Metadata allocation should have failed");
+	expect_ptr_null(arena_get(tsdn, ind, false),
+	    "Failed arena should not be published");
+	expect_u_eq(narenas_total_get(), ind,
+	    "Failed creation should not grow the arena range");
+}
+TEST_END
+
 TEST_BEGIN(test_arena_init_creates_arena) {
 	tsdn_t  *tsdn = tsd_tsdn(tsd_fetch());
 	unsigned before = narenas_total_get();
@@ -332,6 +355,7 @@ main(void) {
 	return test(test_narenas_total_get_consistent,
 	    test_narenas_total_set_roundtrip, test_narenas_auto_set_roundtrip,
 	    test_manual_arena_base_set_roundtrip, test_arena_set_roundtrip,
-	    test_arena_init_creates_arena, test_arena_init_idempotent_auto,
-	    test_thread_migrate_arena, test_arena_cleanup, test_iarena_cleanup);
+	    test_arena_init_failure, test_arena_init_creates_arena,
+	    test_arena_init_idempotent_auto, test_thread_migrate_arena,
+	    test_arena_cleanup, test_iarena_cleanup);
 }
