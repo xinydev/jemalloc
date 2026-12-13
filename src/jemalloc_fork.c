@@ -57,13 +57,13 @@ _malloc_prefork(void)
 
 	tsd = tsd_fetch();
 
-	narenas = narenas_total_get();
-
 	witness_prefork(tsd_witness_tsdp_get(tsd));
 	/* Acquire all mutexes in a safe order. */
 	ctl_prefork(tsd_tsdn(tsd));
 	tcache_prefork(tsd_tsdn(tsd));
 	arenas_management_prefork(tsd_tsdn(tsd));
+	/* Read under arenas_lock to match the postfork handlers. */
+	narenas = narenas_total_get();
 	if (have_background_thread) {
 		background_thread_prefork0(tsd_tsdn(tsd));
 	}
