@@ -1,4 +1,5 @@
 #include "test/jemalloc_test.h"
+#include "test/arena_util.h"
 
 static void *
 tcache_stack_alloc_fail(tsdn_t *tsdn, size_t size, size_t alignment) {
@@ -110,7 +111,57 @@ TEST_BEGIN(test_tcache_reinit_oom) {
 }
 TEST_END
 
+static bool supply_one_page;
+
+static void *
+alloc_one_page(extent_hooks_t *hooks, void *addr, size_t size, size_t alignment,
+    bool *zero, bool *commit, unsigned arena_ind) {
+	if (!supply_one_page || size != PAGE) {
+		return NULL;
+	}
+	supply_one_page = false;
+	return ehooks_default_extent_hooks.alloc(
+	    hooks, addr, size, alignment, zero, commit, arena_ind);
+}
+
+TEST_BEGIN(test_tcache_short_refill) {
+	tsd_t *tsd = tsd_fetch();
+	test_skip_if(!tcache_available(tsd) || opt_prof || opt_xmalloc);
+	szind_t        ind = sz_size2index(PAGE);
+	tcache_slow_t *slow = tsd_tcache_slowp_get(tsd);
+	test_skip_if(bin_infos[ind].nregs != 1 || slow->bin_nfill[ind] < 2);
+
+	unsigned       arena_ind = do_arena_create(0, 0);
+	arena_t       *arena = arena_get(tsd_tsdn(tsd), arena_ind, false);
+	extent_hooks_t hooks = ehooks_default_extent_hooks;
+	hooks.alloc = alloc_one_page;
+	arena_set_extent_hooks(tsd, arena, &hooks);
+	tcache_flush(tsd);
+
+	/* A one-region slab supplies only part of the requested refill. */
+	cache_bin_sz_t saved_fill = slow->bin_nfill[ind];
+	slow->bin_nfill[ind] = 2;
+	supply_one_page = true;
+	int   flags = MALLOCX_ARENA(arena_ind);
+	void *p = mallocx(PAGE, flags);
+	assert_ptr_not_null(p, "A partial refill should satisfy the request");
+	expect_false(supply_one_page, "Expected to allocate one slab");
+	expect_ptr_null(mallocx(PAGE, flags), "An empty refill should fail");
+	expect_u_eq(slow->bin_nfill[ind], 2,
+	    "Short refills should not increase the refill target");
+
+	supply_one_page = true;
+	void *q = mallocx(PAGE, flags);
+	assert_ptr_not_null(q, "A later refill can succeed");
+	slow->bin_nfill[ind] = saved_fill;
+	dallocx(p, MALLOCX_TCACHE_NONE);
+	dallocx(q, MALLOCX_TCACHE_NONE);
+	do_arena_destroy(arena_ind);
+}
+TEST_END
+
 int
 main(void) {
-	return test(test_tcache_data_init_oom, test_tcache_reinit_oom);
+	return test(test_tcache_data_init_oom, test_tcache_reinit_oom,
+	    test_tcache_short_refill);
 }

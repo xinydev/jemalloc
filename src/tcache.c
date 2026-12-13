@@ -483,14 +483,22 @@ tcache_alloc_small_hard(tsdn_t *tsdn, arena_t *arena, tcache_t *tcache,
 	    &ptrs, /* nfill_min */ nfill_min, /* nfill_max */ nfill_max,
 	    cache_bin->tstats);
 	cache_bin_finish_fill(cache_bin, &ptrs, filled);
-	assert(filled >= nfill_min && filled <= nfill_max);
+	assert(filled <= nfill_max);
 	assert(cache_bin_ncached_get_local(cache_bin) == filled);
 
-	tcache_slow->bin_nretain[binind] =
-	    tcache_ncached_retain_after_refill(
-	        tcache_slow->bin_nretain[binind], filled, ncached_max);
-	tcache_slow->bin_nfill[binind] = tcache_ncached_fill_after_refill(
-	    tcache_slow->bin_nfill[binind], ncached_max);
+	/*
+	 * Slab allocation can fail partway through a refill.  Use whatever
+	 * we got without growing the targets, and let cache_bin_alloc()
+	 * report failure if the bin is still empty.
+	 */
+	if (likely(filled >= nfill_min)) {
+		tcache_slow->bin_nretain[binind] =
+		    tcache_ncached_retain_after_refill(
+		        tcache_slow->bin_nretain[binind], filled, ncached_max);
+		tcache_slow->bin_nfill[binind] =
+		    tcache_ncached_fill_after_refill(
+		        tcache_slow->bin_nfill[binind], ncached_max);
+	}
 	ret = cache_bin_alloc(cache_bin, tcache_success);
 
 	return ret;
