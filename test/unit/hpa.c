@@ -1464,6 +1464,39 @@ TEST_BEGIN(test_purge_without_deferral) {
 }
 TEST_END
 
+TEST_BEGIN(test_blocked_hugify_deadline) {
+	test_skip_if(!hpa_supported());
+
+	hpa_hooks_t hooks;
+	hpa_test_hooks_defer_init(&hooks);
+	hpa_shard_opts_t opts = test_hpa_shard_opts_default;
+	opts.deferral_allowed = true;
+	opts.hugification_threshold = HUGEPAGE / 2;
+	opts.hugify_delay_ms = 0;
+	opts.dirty_mult = 0;
+	nstime_init_zero(&defer_curtime);
+	hpa_shard_t *shard = create_test_data(&hooks, &opts);
+	tsdn_t      *tsdn = tsd_tsdn(tsd_fetch());
+	bool         generated = false;
+
+	/* No dirty pages to purge, and no budget for the retained half. */
+	edata_t *a = hpa_alloc(
+	    tsdn, shard, HUGEPAGE / 2, PAGE, false, false, false, &generated);
+	assert_ptr_not_null(a, "Allocation failed");
+	hpa_shard_do_deferred_work(tsdn, shard);
+	expect_u64_eq(hpa_time_until_deferred_work(tsdn, shard),
+	    DEFERRED_WORK_MAX, "Time alone cannot unblock hugification");
+
+	edata_t *b = hpa_alloc(
+	    tsdn, shard, HUGEPAGE / 2, PAGE, false, false, false, &generated);
+	assert_ptr_not_null(b, "Allocation failed");
+	expect_true(generated, "Filling the pageslab should wake the worker");
+	expect_u64_eq(hpa_time_until_deferred_work(tsdn, shard),
+	    DEFERRED_WORK_MIN, "The full pageslab can now be hugified");
+	destroy_test_data(shard);
+}
+TEST_END
+
 TEST_BEGIN(test_deferred_until_time) {
 	test_skip_if(!hpa_supported() || (opt_process_madvise_max_batch != 0));
 
@@ -2324,7 +2357,8 @@ run_hpa_default(void) {
 	    test_start_huge_purge_empty_only, test_assume_huge_purge_fully,
 	    test_eager_with_purge_threshold, test_nonhuge_purge_threshold,
 	    test_nonhuge_purge_hugify, test_purge_without_deferral,
-	    test_deferred_until_time, test_eager_no_hugify_on_threshold,
+	    test_blocked_hugify_deadline, test_deferred_until_time,
+	    test_eager_no_hugify_on_threshold,
 	    test_hpa_hugify_style_none_huge_no_syscall, test_expand_shrink,
 	    test_expand_shrink_edges, test_expand_blocked_by_sec,
 	    test_emap_oom_on_grow, test_hpa_sec);

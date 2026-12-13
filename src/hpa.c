@@ -1215,7 +1215,8 @@ hpa_time_until_deferred_work(tsdn_t *tsdn, hpa_shard_t *shard) {
 	malloc_mutex_lock(tsdn, &shard->mtx);
 
 	hpdata_t *to_hugify = psset_pick_hugify(&shard->psset);
-	if (to_hugify != NULL) {
+	/* Only a purge or a change in page use can lift the dirty limit. */
+	if (to_hugify != NULL && !hpa_hugify_blocked_by_ndirty(tsdn, shard)) {
 		nstime_t time_hugify_allowed = hpdata_time_hugify_allowed(
 		    to_hugify);
 		uint64_t since_hugify_allowed_ms =
