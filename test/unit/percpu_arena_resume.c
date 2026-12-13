@@ -78,12 +78,21 @@ TEST_BEGIN(test_thread_arena_resume_percpu) {
 }
 TEST_END
 
+static void
+percpu_arena_pin(unsigned cpu) {
+	expect_false(os_cpu_set_affinity((int)cpu), "Could not pin to CPU");
+	for (unsigned i = 0; i < 1000 && os_cpu_current() != (int)cpu; i++) {
+		os_cpu_yield();
+	}
+	expect_d_eq(os_cpu_current(), (int)cpu,
+	    "Thread did not migrate to the requested CPU");
+}
+
 static void *
 percpu_arena_migrate_worker(void *arg) {
 	unsigned *cpus = (unsigned *)arg;
 
-	expect_false(os_cpu_set_affinity((int)cpus[0]),
-	    "Could not pin to first CPU");
+	percpu_arena_pin(cpus[0]);
 	/* Force the allocation through arena_choose() on a tcache refill. */
 	expect_d_eq(mallctl("thread.tcache.flush", NULL, NULL, NULL, 0), 0,
 	    "Unexpected mallctl() failure");
@@ -102,14 +111,7 @@ percpu_arena_migrate_worker(void *arg) {
 	expect_d_eq(mallctl("thread.tcache.flush", NULL, NULL, NULL, 0), 0,
 	    "Unexpected mallctl() failure");
 
-	expect_false(os_cpu_set_affinity((int)cpus[1]),
-	    "Could not pin to second CPU");
-	for (unsigned i = 0; i < 1000 && os_cpu_current() != (int)cpus[1];
-	    i++) {
-		os_cpu_yield();
-	}
-	expect_d_eq(os_cpu_current(), (int)cpus[1],
-	    "Thread did not migrate to the second CPU");
+	percpu_arena_pin(cpus[1]);
 
 	unsigned second_arena = percpu_arena_choose();
 	expect_u_ne(second_arena, first_arena,
@@ -122,6 +124,18 @@ percpu_arena_migrate_worker(void *arg) {
 	expect_u_eq(actual, second_arena,
 	    "Allocation should come from the second CPU's arena");
 	dallocx(second, 0);
+
+	/* Migrate back without going through a tcache refill. */
+	percpu_arena_pin(cpus[0]);
+	void *direct = mallocx(1024, MALLOCX_TCACHE_NONE);
+	expect_ptr_not_null(direct, "Unexpected mallocx() failure");
+	sz = sizeof(actual);
+	expect_d_eq(mallctl("arenas.lookup", (void *)&actual, &sz,
+	                (void *)&direct, sizeof(direct)),
+	    0, "Unexpected mallctl() failure");
+	expect_u_eq(actual, first_arena,
+	    "Direct allocation should follow the thread back to the first CPU");
+	dallocx(direct, MALLOCX_TCACHE_NONE);
 	return NULL;
 }
 

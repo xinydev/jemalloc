@@ -156,14 +156,12 @@ arena_choose_maybe_huge(tsd_t *tsd, arena_t *arena, size_t size) {
 	}
 
 	/*
+	 * Refresh per-CPU bindings before reading the arena's threshold.
 	 * For huge allocations, use the dedicated huge arena if both are true:
 	 * 1) is using auto arena selection (i.e. arena == NULL), and 2) the
 	 * thread is not assigned to a manual arena.
 	 */
-	arena_t *tsd_arena = tsd_arena_get(tsd);
-	if (tsd_arena == NULL) {
-		tsd_arena = arena_choose(tsd, NULL);
-	}
+	arena_t *tsd_arena = arena_choose(tsd, NULL);
 
 	size_t threshold = atomic_load_zu(
 	    &tsd_arena->pa_shard.pac.oversize_threshold, ATOMIC_RELAXED);
