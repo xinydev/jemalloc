@@ -68,6 +68,18 @@ TEST_BEGIN(test_tcache_reinit_oom) {
 	opt_abort = false;
 	tcache_stack_alloc = tcache_stack_alloc_fail;
 
+	/* Reapplying the same capacities should not need a new stack. */
+	tsd_t       *tsd = tsd_fetch();
+	cache_bin_t *bin = &tsd_tcachep_get(tsd)->bins[sz_size2index(64)];
+	char         buf[64];
+	malloc_snprintf(buf, sizeof(buf), "64-64:1|64-64:%u",
+	    (unsigned)cache_bin_ncached_max_get_unsafe(bin));
+	char *settings = buf;
+	expect_d_eq(mallctl("thread.tcache.ncached_max.write", NULL, NULL,
+	                &settings, sizeof(settings)),
+	    0, "Unexpected mallctl failure");
+	expect_true(tsd_tcache_enabled_get(tsd), "Unchanged tcache disabled");
+
 	/*
 	 * Setting thread.tcache.max causes a reinitialization.  With
 	 * the thread_stack_alloc override reinitialization should
@@ -80,7 +92,6 @@ TEST_BEGIN(test_tcache_reinit_oom) {
 	    "Unexpected mallctl failure");
 
 	/* Check that the tcache was disabled. */
-	tsd_t *tsd = tsd_fetch();
 	expect_false(tsd_tcache_enabled_get(tsd),
 	    "tcache should be disabled after reinit failure");
 

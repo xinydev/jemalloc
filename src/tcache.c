@@ -1057,9 +1057,17 @@ tcache_bins_ncached_max_write(tsd_t *tsd, char *settings, size_t len) {
 		return true;
 	}
 
-	arena_t *assigned_arena = tcache->tcache_slow->arena;
-	tcache_cleanup(tsd);
-	return tsd_tcache_data_init(tsd, assigned_arena, tcache_bin_info);
+	/* Bins above tcache_max also keep settings for later use. */
+	for (szind_t i = 0; i < TCACHE_NBINS; i++) {
+		if (tcache_bin_info[i].ncached_max
+		    != cache_bin_ncached_max_get_unsafe(&tcache->bins[i])) {
+			arena_t *assigned_arena = tcache->tcache_slow->arena;
+			tcache_cleanup(tsd);
+			return tsd_tcache_data_init(
+			    tsd, assigned_arena, tcache_bin_info);
+		}
+	}
+	return false;
 }
 
 static void
