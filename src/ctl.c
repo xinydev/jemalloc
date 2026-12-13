@@ -4329,6 +4329,14 @@ stats_mutexes_reset_ctl(tsd_t *tsd, const size_t *mib, size_t miblen,
 	MUTEX_PROF_RESET(ctl_mtx);
 	if (have_background_thread) {
 		MUTEX_PROF_RESET(background_thread_lock);
+		/*
+		 * max_per_bg_thd is derived from the worker mutexes.  Include
+		 * all slots allocated at boot, since even stopped workers
+		 * retain their mutexes across changes to max_background_threads.
+		 */
+		for (size_t i = 0; i < opt_max_background_threads; i++) {
+			MUTEX_PROF_RESET(background_thread_info[i].mtx);
+		}
 	}
 	if (config_prof && opt_prof) {
 		MUTEX_PROF_RESET(bt2gctx_mtx);

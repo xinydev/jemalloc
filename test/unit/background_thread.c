@@ -185,6 +185,26 @@ TEST_BEGIN(test_background_thread_stats_ctl) {
 }
 TEST_END
 
+TEST_BEGIN(test_background_thread_mutex_reset) {
+	test_skip_if(!have_background_thread || !config_stats);
+
+	/* Stopped workers reuse their mutexes the next time they start. */
+	tsdn_t *tsdn = tsdn_fetch();
+	malloc_mutex_t *mtx =
+	    &background_thread_info[opt_max_background_threads - 1].mtx;
+	malloc_mutex_lock(tsdn, mtx);
+	mtx->prof_data.max_n_thds = 10;
+	malloc_mutex_unlock(tsdn, mtx);
+
+	expect_d_eq(mallctl("stats.mutexes.reset", NULL, NULL, NULL, 0), 0,
+	    "Unexpected stats.mutexes.reset failure");
+	malloc_mutex_lock(tsdn, mtx);
+	uint32_t max_n_thds = mtx->prof_data.max_n_thds;
+	malloc_mutex_unlock(tsdn, mtx);
+	expect_u32_eq(max_n_thds, 0, "Worker mutex statistics were not reset");
+}
+TEST_END
+
 TEST_BEGIN(test_background_thread_min_interval) {
 	unsigned old_scale = timer_scale_get();
 
@@ -208,5 +228,5 @@ main(void) {
 	return test_no_reentrancy(test_background_thread_min_interval,
 	    test_background_thread_ctl,
 	    test_background_thread_running, test_background_thread_arena_reset,
-	    test_background_thread_stats_ctl);
+	    test_background_thread_stats_ctl, test_background_thread_mutex_reset);
 }
