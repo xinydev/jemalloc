@@ -121,6 +121,12 @@ pa_shard_disable_hpa(tsdn_t *tsdn, pa_shard_t *shard) {
 	atomic_store_b(&shard->use_hpa, false, ATOMIC_RELAXED);
 	if (shard->ever_used_hpa) {
 		hpa_shard_disable(tsdn, &shard->hpa);
+		/*
+		 * The background thread no longer visits this shard.  Finish
+		 * pending work and service outstanding extents inline when
+		 * they are returned to the HPA.
+		 */
+		hpa_shard_set_deferral_allowed(tsdn, &shard->hpa, false);
 	}
 }
 

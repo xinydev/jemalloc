@@ -139,6 +139,9 @@ TEST_BEGIN(test_mixed_sec_stats) {
 	void       *hpa_ptr = mallocx(SC_LARGE_MINCLASS, flags);
 	assert_ptr_not_null(hpa_ptr, "HPA allocation failed");
 	pa_shard_disable_hpa(tsd_tsdn(tsd_fetch()), shard);
+	/* As in create_arena(), keep maintenance under test control. */
+	hpa_shard_set_deferral_allowed(
+	    tsd_tsdn(tsd_fetch()), &shard->hpa, true);
 	void *pac_ptr = mallocx(SC_LARGE_MINCLASS, flags);
 	assert_ptr_not_null(pac_ptr, "PAC allocation failed");
 	stats_snapshot_t allocated = snapshot(ind);

@@ -222,6 +222,31 @@ TEST_BEGIN(test_hpa_background_thread_purges) {
 }
 TEST_END
 
+TEST_BEGIN(test_hpa_disable_with_live_extent) {
+	test_skip_if(!config_stats || !hpa_supported()
+	    || !have_background_thread || san_guard_enabled()
+	    || (config_prof && opt_prof));
+
+	unsigned ind = create_arena();
+	void    *ptr = mallocx(
+            SC_LARGE_MINCLASS, MALLOCX_ARENA(ind) | MALLOCX_TCACHE_NONE);
+	assert_ptr_not_null(ptr, "Unexpected allocation failure");
+	arena_t *arena = arena_get(TSDN_NULL, ind, false);
+	expect_true(arena->pa_shard.hpa.opts.deferral_allowed,
+	    "The background thread should maintain this shard");
+
+	/* Installing extent hooks takes this shard off the worker's list. */
+	static extent_hooks_t hooks;
+	hooks = ehooks_default_extent_hooks;
+	arena_set_extent_hooks(tsd_fetch(), arena, &hooks);
+	expect_false(arena->pa_shard.hpa.opts.deferral_allowed,
+	    "A disabled HPA shard should no longer defer work");
+	dallocx(ptr, MALLOCX_TCACHE_NONE);
+	expect_zu_eq(get_empty_ndirty(ind), 0,
+	    "The last extent should be purged in the foreground");
+}
+TEST_END
+
 TEST_BEGIN(test_hpa_background_thread_enable_disable) {
 	test_skip_if(!config_stats);
 	test_skip_if(!hpa_supported());
@@ -264,5 +289,6 @@ main(void) {
 	     */
 	    test_hpa_background_thread_a0_initialized,
 	    test_hpa_background_thread_purges,
+	    test_hpa_disable_with_live_extent,
 	    test_hpa_background_thread_enable_disable);
 }
