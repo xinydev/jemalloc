@@ -70,7 +70,8 @@ thread_migrate_arena(tsd_t *tsd, arena_t *oldarena, arena_t *newarena) {
 	}
 }
 
-static inline void
+/* On initialization failure, leave the current arena in place. */
+static inline bool
 percpu_arena_update(tsd_t *tsd, unsigned cpu) {
 	assert(have_percpu_arena);
 	arena_t *oldarena = tsd_arena_get(tsd);
@@ -80,10 +81,13 @@ percpu_arena_update(tsd_t *tsd, unsigned cpu) {
 	if (oldind != cpu) {
 		unsigned newind = cpu;
 		arena_t *newarena = arena_get(tsd_tsdn(tsd), newind, true);
-		assert(newarena != NULL);
+		if (unlikely(newarena == NULL)) {
+			return true;
+		}
 
 		thread_migrate_arena(tsd, oldarena, newarena);
 	}
+	return false;
 }
 
 /* Choose an arena based on a per-thread value. */

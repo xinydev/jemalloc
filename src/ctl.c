@@ -2734,8 +2734,9 @@ thread_arena_ctl(tsd_t *tsd, const size_t *mib, size_t miblen, void *oldp,
 			 * arena_choose_impl), so without this it would stay
 			 * pinned forever.
 			 */
-			percpu_arena_update(tsd, percpu_arena_choose());
-			return 0;
+			return percpu_arena_update(tsd, percpu_arena_choose())
+			    ? EAGAIN
+			    : 0;
 		}
 	}
 

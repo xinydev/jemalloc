@@ -229,7 +229,10 @@ arena_choose_hard(tsd_t *tsd, bool internal) {
 	if (have_percpu_arena && PERCPU_ARENA_ENABLED(opt_percpu_arena)) {
 		unsigned choose = percpu_arena_choose();
 		ret = arena_get(tsd_tsdn(tsd), choose, true);
-		assert(ret != NULL);
+		if (unlikely(ret == NULL)) {
+			/* Keep a valid binding and retry migration later. */
+			ret = arena_get(tsd_tsdn(tsd), 0, false);
+		}
 		arena_bind(tsd, arena_ind_get(ret), false);
 		arena_bind(tsd, arena_ind_get(ret), true);
 
@@ -305,15 +308,20 @@ arena_choose_hard(tsd_t *tsd, bool internal) {
 				arena_t *arena;
 
 				/* Initialize a new arena. */
-				choose[j] = first_null;
 				arena = arena_init_locked(tsd_tsdn(tsd),
-				    choose[j], &arena_config_default);
-				if (arena == NULL) {
-					malloc_mutex_unlock(
-					    tsd_tsdn(tsd), &arenas_lock);
-					return NULL;
+				    first_null, &arena_config_default);
+				if (unlikely(arena == NULL)) {
+					/*
+					 * Fall back to the least loaded arena.
+					 * Do not retry for the other binding.
+					 */
+					first_null = narenas_auto;
+					arena = arena_get(
+					    tsd_tsdn(tsd), choose[j], false);
+				} else {
+					choose[j] = first_null;
+					is_new_arena[j] = true;
 				}
-				is_new_arena[j] = true;
 				if (!!j == internal) {
 					ret = arena;
 				}
