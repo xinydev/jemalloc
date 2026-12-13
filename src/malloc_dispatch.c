@@ -82,9 +82,9 @@ malloc_dispatch_ralloc(tsdn_t *tsdn, arena_t *arena, void *ptr, size_t oldsize,
 		return NULL;
 	}
 
-	if (likely(slab)) {
-		assert(sz_can_use_slab(usize));
-		/* Try to avoid moving the allocation. */
+	assert(!slab || sz_can_use_slab(usize));
+	/* With no extra space requested, a slab resize must stay in class. */
+	if (likely(slab) && oldsize == usize) {
 		UNUSED size_t newsize;
 		if (!arena_ralloc_no_move(
 		        tsdn, ptr, oldsize, usize, 0, zero, &newsize)) {
