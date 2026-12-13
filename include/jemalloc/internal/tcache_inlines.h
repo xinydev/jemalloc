@@ -253,7 +253,12 @@ tcaches_get(tsd_t *tsd, unsigned ind) {
 		malloc_printf("<jemalloc>: invalid tcache id (%u).\n", ind);
 		abort();
 	} else if (unlikely(elm->tcache == TCACHES_ELM_NEED_REINIT)) {
-		elm->tcache = tcache_create_explicit(tsd);
+		tcache_t *tcache = tcache_create_explicit(tsd);
+		if (unlikely(tcache == NULL)) {
+			/* Bypass the cache this time, but keep the ID valid. */
+			return NULL;
+		}
+		elm->tcache = tcache;
 	}
 	return elm->tcache;
 }
