@@ -140,10 +140,6 @@ arena_stats_merge(tsdn_t *tsdn, arena_t *arena, unsigned *nthreads,
 		    &lstats[i].nrequests, nmalloc + nrequests);
 		astats->nrequests_large += nmalloc + nrequests;
 
-		/* nfill == nmalloc for large currently. */
-		locked_inc_u64_unsynchronized(&lstats[i].nfills, nmalloc);
-		astats->nfills_large += nmalloc;
-
 		uint64_t nflush = locked_read_u64(tsdn,
 		    LOCKEDINT_MTX(arena->stats.mtx),
 		    &arena->stats.lstats[i].nflushes);

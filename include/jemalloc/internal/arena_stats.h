@@ -32,13 +32,9 @@ struct arena_stats_large_s {
 	 * periodically merges into this counter.
 	 */
 	locked_u64_t nrequests; /* Partially derived. */
-	/*
-	 * Number of tcache fills / flushes for large (similarly, periodically
-	 * merged).  Note that there is no large tcache batch-fill currently
-	 * (i.e. only fill 1 at a time); however flush may be batched.
-	 */
-	locked_u64_t nfills;   /* Partially derived. */
-	locked_u64_t nflushes; /* Partially derived. */
+
+	/* Large fills use nmalloc directly.  Flushes can be batched. */
+	locked_u64_t nflushes;
 
 	/* Current number of allocations of this size class. */
 	size_t curlextents; /* Derived. */
@@ -69,7 +65,6 @@ struct arena_stats_s {
 	size_t   allocated_large; /* Derived. */
 	uint64_t nmalloc_large;   /* Derived. */
 	uint64_t ndalloc_large;   /* Derived. */
-	uint64_t nfills_large;    /* Derived. */
 	uint64_t nflushes_large;  /* Derived. */
 	uint64_t nrequests_large; /* Derived. */
 

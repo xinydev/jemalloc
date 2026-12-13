@@ -48,7 +48,7 @@ TEST_BEGIN(test_stats_large) {
 	void    *p;
 	uint64_t epoch;
 	size_t   allocated;
-	uint64_t nmalloc, ndalloc, nrequests;
+	uint64_t nmalloc, ndalloc, nrequests, nfills;
 	size_t   sz;
 	int      expected = config_stats ? 0 : ENOENT;
 
@@ -73,7 +73,12 @@ TEST_BEGIN(test_stats_large) {
 	                (void *)&nrequests, &sz, NULL, 0),
 	    expected, "Unexpected mallctl() result");
 
+	expect_d_eq(
+	    mallctl("stats.arenas.0.large.nfills", &nfills, &sz, NULL, 0),
+	    expected, "Unexpected mallctl() result");
+
 	if (config_stats) {
+		expect_u64_eq(nfills, nmalloc, "Large fills are not batched");
 		expect_zu_gt(
 		    allocated, 0, "allocated should be greater than zero");
 		expect_u64_ge(nmalloc, ndalloc,
