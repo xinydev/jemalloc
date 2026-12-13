@@ -111,17 +111,25 @@ label_spin_done:
 }
 
 static void
-mutex_prof_data_init(mutex_prof_data_t *data) {
-	memset(data, 0, sizeof(mutex_prof_data_t));
+mutex_prof_data_reset(mutex_prof_data_t *data) {
+	/*
+	 * Waiters update n_waiting_thds without holding the mutex.  Each
+	 * outstanding increment must survive until its matching decrement.
+	 */
 	nstime_init_zero(&data->max_wait_time);
 	nstime_init_zero(&data->tot_wait_time);
+	data->n_wait_times = 0;
+	data->n_spin_acquired = 0;
+	data->max_n_thds = 0;
+	data->n_owner_switches = 0;
 	data->prev_owner = NULL;
+	data->n_lock_ops = 0;
 }
 
 void
 malloc_mutex_prof_data_reset(tsdn_t *tsdn, malloc_mutex_t *mutex) {
 	malloc_mutex_assert_owner(tsdn, mutex);
-	mutex_prof_data_init(&mutex->prof_data);
+	mutex_prof_data_reset(&mutex->prof_data);
 }
 
 static int
@@ -143,7 +151,8 @@ mutex_addr_comp(const witness_t *witness1, void *mutex1,
 bool
 malloc_mutex_init(malloc_mutex_t *mutex, const char *name, witness_rank_t rank,
     malloc_mutex_lock_order_t lock_order) {
-	mutex_prof_data_init(&mutex->prof_data);
+	mutex_prof_data_reset(&mutex->prof_data);
+	atomic_store_u32(&mutex->prof_data.n_waiting_thds, 0, ATOMIC_RELAXED);
 #ifdef JEMALLOC_MUTEX_INIT_CB
 	/*
 	 * Targets platforms with _pthread_mutex_init_calloc_cb(), which is
