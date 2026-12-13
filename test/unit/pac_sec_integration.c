@@ -330,6 +330,10 @@ TEST_BEGIN(test_pac_sec_dirty_decay_toggle) {
 	expect_zu_gt(read_stat(arena_ind, "bytes"), 0,
 	    "SEC should be usable after dirty decay is re-enabled");
 
+	dirty_decay_ms_set(arena_ind, 100);
+	expect_zu_eq(read_stat(arena_ind, "bytes"), 0,
+	    "Resetting positive dirty decay should flush SEC");
+
 	char cmd[64];
 	snprintf(cmd, sizeof(cmd), "arena.%u.destroy", arena_ind);
 	expect_d_eq(mallctl(cmd, NULL, NULL, NULL, 0), 0,

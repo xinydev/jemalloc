@@ -43,6 +43,7 @@ decay_reinit(decay_t *decay, nstime_t *cur_time, ssize_t decay_ms) {
 	nstime_copy(&decay->epoch, cur_time);
 	decay->jitter_state = (uint64_t)(uintptr_t)decay;
 	decay_deadline_init(decay);
+	decay->npages_limit = 0;
 	decay->nunpurged = 0;
 	memset(decay->backlog, 0, SMOOTHSTEP_NSTEPS * sizeof(size_t));
 }

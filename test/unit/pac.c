@@ -309,6 +309,34 @@ TEST_BEGIN(test_pac_decay_dirty_to_muzzy_via_purge_lazy) {
 }
 TEST_END
 
+TEST_BEGIN(test_pac_decay_ms_set) {
+	pac_test_hooks_reset();
+	pac_test_data_t *data = pac_test_data_init(
+	    /* custom_hooks */ true, -1, -1);
+	pac_t  *pac = &data->shard.pac;
+	tsdn_t *tsdn = tsdn_fetch();
+
+	edata_t *edata = pac_alloc_expect(data, PAGE, /* guarded */ false);
+	bool deferred_work_generated = false;
+	pac_dalloc(tsdn, pac, edata, &deferred_work_generated);
+
+	expect_false(pac_decay_ms_set(tsdn, pac, extent_state_dirty, -1), "");
+	expect_zu_eq(ecache_npages_get(&pac->ecache_dirty), 1,
+	    "Disabled decay should preserve dirty pages");
+
+	expect_false(pac_decay_ms_set(tsdn, pac, extent_state_dirty, 10000), "");
+	expect_zu_eq(ecache_npages_get(&pac->ecache_dirty), 0,
+	    "Setting dirty decay should immediately purge existing pages");
+	expect_zu_eq(ecache_npages_get(&pac->ecache_muzzy), 1,
+	    "Dirty pages should be lazily purged to muzzy");
+
+	expect_false(pac_decay_ms_set(tsdn, pac, extent_state_muzzy, 10000), "");
+	expect_zu_eq(ecache_npages_get(&pac->ecache_muzzy), 0,
+	    "Setting muzzy decay should immediately purge existing pages");
+	pac_test_data_destroy(data);
+}
+TEST_END
+
 TEST_BEGIN(test_pac_decay_retains_when_dalloc_fails) {
 	pac_test_hooks_reset();
 	pac_test_data_t *data = pac_test_data_init(
@@ -436,7 +464,7 @@ main(void) {
 	    test_pac_batched_grow_caches_trailing_dirty,
 	    test_pac_deferred_work_signals,
 	    test_pac_decay_dirty_to_muzzy_via_purge_lazy,
-	    test_pac_decay_retains_when_dalloc_fails,
+	    test_pac_decay_ms_set, test_pac_decay_retains_when_dalloc_fails,
 	    test_pac_non_pinned_dalloc_signals_deferred_work,
 	    test_pac_non_pinned_shrink_signals_deferred_work,
 	    test_pac_large_guarded_dalloc_unguards_before_caching,

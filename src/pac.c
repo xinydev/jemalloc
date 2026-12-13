@@ -1031,28 +1031,24 @@ pac_decay_ms_set(tsdn_t *tsdn, pac_t *pac, extent_state_t state,
 	    && sec_is_used(&pac->sec);
 	if (update_pac_sec && decay_ms == 0) {
 		atomic_store_zu(&pac->sec_max_alloc, 0, ATOMIC_RELAXED);
+	}
+	if (update_pac_sec && decay_ms >= 0) {
 		pac_sec_flush(tsdn, pac);
 	}
 
 	malloc_mutex_lock(tsdn, &decay->mtx);
-	/*
-	 * Restart decay backlog from scratch, which may cause many dirty pages
-	 * to be immediately purged.  It would conceptually be possible to map
-	 * the old backlog onto the new backlog, but there is no justification
-	 * for such complexity since decay_ms changes are intended to be
-	 * infrequent, either between the {-1, 0, >0} states, or a one-time
-	 * arbitrary change during initial arena configuration.
-	 */
 	nstime_t cur_time;
 	nstime_init_update(&cur_time);
 	decay_reinit(decay, &cur_time, decay_ms);
 	/*
-	 * decay_ms is only ever set from a non-background thread (mallctl or
-	 * arena init), so decide the eagerness here rather than threading it in.
+	 * Setting the decay time treats existing pages as fully decayed,
+	 * unless purging is disabled.  Don't wait for the new epoch's
+	 * deadline.  Dirty pages can still be lazily purged to muzzy.
 	 */
-	pac_purge_eagerness_t eagerness =
-	    pac_decide_purge_eagerness(/* is_background_thread */ false);
-	pac_maybe_decay_purge(tsdn, pac, decay, decay_stats, ecache, eagerness);
+	if (decay_ms >= 0) {
+		pac_decay_all(tsdn, pac, decay, decay_stats, ecache,
+		    /* fully_decay */ false);
+	}
 	malloc_mutex_unlock(tsdn, &decay->mtx);
 
 	if (update_pac_sec && decay_ms != 0) {
