@@ -176,17 +176,11 @@ isdalloct(tsdn_t *tsdn, void *ptr, size_t size, tcache_t *tcache,
 
 JEMALLOC_ALWAYS_INLINE void *
 iralloct_realign(tsdn_t *tsdn, void *ptr, size_t oldsize, size_t size,
-    size_t alignment, bool zero, bool slab, tcache_t *tcache, arena_t *arena) {
+    size_t alignment, size_t usize, bool zero, bool slab, tcache_t *tcache,
+    arena_t *arena) {
 	witness_assert_depth_to_rank(
 	    tsdn_witness_tsdp_get(tsdn), WITNESS_RANK_CORE, 0);
-	void  *p;
-	size_t usize, copysize;
-
-	usize = sz_sa2u(size, alignment);
-	if (unlikely(usize == 0 || usize > SC_LARGE_MAXCLASS)) {
-		return NULL;
-	}
-	p = ipalloct_explicit_slab(
+	void *p = ipalloct_explicit_slab(
 	    tsdn, usize, alignment, zero, slab, tcache, arena);
 	if (p == NULL) {
 		return NULL;
@@ -195,7 +189,7 @@ iralloct_realign(tsdn_t *tsdn, void *ptr, size_t oldsize, size_t size,
 	 * Copy at most size bytes (not size+extra), since the caller has no
 	 * expectation that the extra bytes will be reliably preserved.
 	 */
-	copysize = (size < oldsize) ? size : oldsize;
+	size_t copysize = (size < oldsize) ? size : oldsize;
 	memcpy(p, ptr, copysize);
 	isdalloct(tsdn, ptr, oldsize, tcache, NULL, true);
 	return p;
@@ -203,9 +197,13 @@ iralloct_realign(tsdn_t *tsdn, void *ptr, size_t oldsize, size_t size,
 
 JEMALLOC_ALWAYS_INLINE void *
 iralloct_explicit_slab(tsdn_t *tsdn, void *ptr, size_t oldsize, size_t size,
-    size_t alignment, bool zero, bool slab, tcache_t *tcache, arena_t *arena) {
+    size_t alignment, size_t usize, bool zero, bool slab, tcache_t *tcache,
+    arena_t *arena) {
 	assert(ptr != NULL);
 	assert(size != 0);
+	assert(usize > 0 && usize <= SC_LARGE_MAXCLASS);
+	assert(usize
+	    == (alignment == 0 ? sz_s2u(size) : sz_sa2u(size, alignment)));
 	witness_assert_depth_to_rank(
 	    tsdn_witness_tsdp_get(tsdn), WITNESS_RANK_CORE, 0);
 
@@ -216,19 +214,19 @@ iralloct_explicit_slab(tsdn_t *tsdn, void *ptr, size_t oldsize, size_t size,
 		 * and copy.
 		 */
 		return iralloct_realign(tsdn, ptr, oldsize, size, alignment,
-		    zero, slab, tcache, arena);
+		    usize, zero, slab, tcache, arena);
 	}
 
 	return malloc_dispatch_ralloc(
-	    tsdn, arena, ptr, oldsize, size, alignment, zero, slab, tcache);
+	    tsdn, arena, ptr, oldsize, usize, alignment, zero, slab, tcache);
 }
 
 JEMALLOC_ALWAYS_INLINE void *
 iralloct(tsdn_t *tsdn, void *ptr, size_t oldsize, size_t size, size_t alignment,
     size_t usize, bool zero, tcache_t *tcache, arena_t *arena) {
 	bool slab = sz_can_use_slab(usize);
-	return iralloct_explicit_slab(tsdn, ptr, oldsize, size, alignment, zero,
-	    slab, tcache, arena);
+	return iralloct_explicit_slab(tsdn, ptr, oldsize, size, alignment,
+	    usize, zero, slab, tcache, arena);
 }
 
 JEMALLOC_ALWAYS_INLINE void *

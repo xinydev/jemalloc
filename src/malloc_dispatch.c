@@ -66,21 +66,14 @@ malloc_dispatch_ralloc_move_helper(tsdn_t *tsdn, arena_t *arena, size_t usize,
 		return malloc_dispatch_malloc(tsdn, arena, usize,
 		    sz_size2index(usize), zero, slab, tcache, true);
 	}
-	usize = sz_sa2u(usize, alignment);
-	if (unlikely(usize == 0 || usize > SC_LARGE_MAXCLASS)) {
-		return NULL;
-	}
 	return ipalloct_explicit_slab(
 	    tsdn, usize, alignment, zero, slab, tcache, arena);
 }
 
 void *
 malloc_dispatch_ralloc(tsdn_t *tsdn, arena_t *arena, void *ptr, size_t oldsize,
-    size_t size, size_t alignment, bool zero, bool slab, tcache_t *tcache) {
-	size_t usize = alignment == 0 ? sz_s2u(size) : sz_sa2u(size, alignment);
-	if (unlikely(usize == 0 || size > SC_LARGE_MAXCLASS)) {
-		return NULL;
-	}
+    size_t usize, size_t alignment, bool zero, bool slab, tcache_t *tcache) {
+	assert(usize > 0 && usize <= SC_LARGE_MAXCLASS);
 
 	if (likely(slab)) {
 		assert(sz_can_use_slab(usize));

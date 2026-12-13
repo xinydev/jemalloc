@@ -13,7 +13,7 @@ void *malloc_dispatch_palloc(tsdn_t *tsdn, arena_t *arena, size_t usize,
 void  malloc_dispatch_dalloc_promoted(
      tsdn_t *tsdn, void *ptr, tcache_t *tcache, bool slow_path);
 void *malloc_dispatch_ralloc(tsdn_t *tsdn, arena_t *arena, void *ptr,
-    size_t oldsize, size_t size, size_t alignment, bool zero, bool slab,
+    size_t oldsize, size_t usize, size_t alignment, bool zero, bool slab,
     tcache_t *tcache);
 
 #endif /* JEMALLOC_INTERNAL_MALLOC_DISPATCH_H */

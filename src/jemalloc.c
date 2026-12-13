@@ -1586,15 +1586,15 @@ irallocx_prof_sample(tsdn_t *tsdn, void *old_ptr, size_t old_usize,
 	if (sz_can_use_slab(usize)) {
 		size_t bumped_usize = sz_sa2u(usize, alignment);
 		p = iralloct_explicit_slab(tsdn, old_ptr, old_usize,
-		    bumped_usize, alignment, zero, /* slab */ false, tcache,
-		    arena);
+		    bumped_usize, alignment, bumped_usize, zero,
+		    /* slab */ false, tcache, arena);
 		if (p == NULL) {
 			return NULL;
 		}
 		arena_prof_promote(tsdn, p, usize, bumped_usize);
 	} else {
 		p = iralloct_explicit_slab(tsdn, old_ptr, old_usize, usize,
-		    alignment, zero, /* slab */ false, tcache, arena);
+		    alignment, usize, zero, /* slab */ false, tcache, arena);
 	}
 	assert(prof_sample_aligned(p));
 
