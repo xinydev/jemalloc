@@ -1558,13 +1558,27 @@ arena_new(tsdn_t *tsdn, unsigned ind, const arena_config_t *config) {
 		goto label_error;
 	}
 
+	bool    is_huge = arena_ind_is_huge(ind);
+	ssize_t dirty_decay_ms = arena_dirty_decay_ms_default_get();
+	ssize_t muzzy_decay_ms = arena_muzzy_decay_ms_default_get();
+	if (is_huge && !background_thread_enabled()) {
+		/*
+		 * Huge allocations see little reuse and too few decay ticks.
+		 * Purge eagerly unless decay was disabled explicitly.
+		 */
+		if (dirty_decay_ms > 0) {
+			dirty_decay_ms = 0;
+		}
+		if (muzzy_decay_ms > 0) {
+			muzzy_decay_ms = 0;
+		}
+	}
 	nstime_t cur_time;
 	nstime_init_update(&cur_time);
 	if (pa_shard_init(tsdn, &arena->pa_shard, &arena_pa_central_global,
 	        &arena_emap_global, base, ind, &arena->stats.pa_shard_stats,
 	        LOCKEDINT_MTX(arena->stats.mtx), &cur_time, oversize_threshold,
-	        arena_dirty_decay_ms_default_get(),
-	        arena_muzzy_decay_ms_default_get())) {
+	        dirty_decay_ms, muzzy_decay_ms)) {
 		goto label_error;
 	}
 	/*
@@ -1593,9 +1607,13 @@ arena_new(tsdn_t *tsdn, unsigned ind, const arena_config_t *config) {
 	arena->ind = ind;
 
 	/* Init the name. */
-	malloc_snprintf(arena->name, sizeof(arena->name), "%s_%u",
-	    arena_is_auto(arena) ? "auto" : "manual", arena->ind);
-	arena->name[ARENA_NAME_LEN - 1] = '\0';
+	if (is_huge) {
+		arena_name_set(arena, "auto_oversize");
+	} else {
+		malloc_snprintf(arena->name, sizeof(arena->name), "%s_%u",
+		    arena_is_auto(arena) ? "auto" : "manual", arena->ind);
+		arena->name[ARENA_NAME_LEN - 1] = '\0';
+	}
 
 	nstime_init_update(&arena->create_time);
 
@@ -1639,42 +1657,6 @@ label_error:
 	return NULL;
 }
 
-static arena_t *
-arena_create_huge_arena(tsd_t *tsd, unsigned ind) {
-	assert(ind != 0);
-
-	arena_t *huge_arena = arena_get(tsd_tsdn(tsd), ind, true);
-	if (huge_arena == NULL) {
-		return NULL;
-	}
-
-	char *huge_arena_name = "auto_oversize";
-	strncpy(huge_arena->name, huge_arena_name, ARENA_NAME_LEN);
-	huge_arena->name[ARENA_NAME_LEN - 1] = '\0';
-
-	/*
-	 * Purge eagerly for huge allocations, because: 1) number of huge
-	 * allocations is usually small, which means ticker based decay is not
-	 * reliable; and 2) less immediate reuse is expected for huge
-	 * allocations.
-	 *
-	 * However, with background threads enabled, keep normal purging since
-	 * the purging delay is bounded.
-	 */
-	if (!background_thread_enabled()
-	    && arena_dirty_decay_ms_default_get() > 0) {
-		pa_decay_ms_set(
-		    tsd_tsdn(tsd), &huge_arena->pa_shard, extent_state_dirty, 0);
-	}
-	if (!background_thread_enabled()
-	    && arena_muzzy_decay_ms_default_get() > 0) {
-		pa_decay_ms_set(
-		    tsd_tsdn(tsd), &huge_arena->pa_shard, extent_state_muzzy, 0);
-	}
-
-	return huge_arena;
-}
-
 arena_t *
 arena_choose_huge(tsd_t *tsd) {
 	/* huge_arena_ind can be 0 during init (will use a0). */
@@ -1682,13 +1664,7 @@ arena_choose_huge(tsd_t *tsd) {
 		assert(!malloc_initialized());
 	}
 
-	arena_t *huge_arena = arena_get(tsd_tsdn(tsd), huge_arena_ind, false);
-	if (huge_arena == NULL) {
-		/* Create the huge arena on demand. */
-		huge_arena = arena_create_huge_arena(tsd, huge_arena_ind);
-	}
-
-	return huge_arena;
+	return arena_get(tsd_tsdn(tsd), huge_arena_ind, true);
 }
 
 bool

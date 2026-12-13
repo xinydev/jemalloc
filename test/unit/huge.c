@@ -6,6 +6,29 @@ const char *malloc_conf = "oversize_threshold:2097152";
 #define HUGE_SZ (2 << 20)
 #define SMALL_SZ (8)
 
+TEST_BEGIN(huge_explicit_init) {
+	/* An explicit arena request can initialize the reserved slot first. */
+	unsigned ind = narenas_auto;
+	test_skip_if(!arena_ind_is_huge(ind));
+	int   flags = MALLOCX_ARENA(ind) | MALLOCX_TCACHE_NONE;
+	void *ptr = mallocx(SC_LARGE_MINCLASS, flags);
+	assert_ptr_not_null(ptr, "Explicit allocation failed");
+	arena_t *arena = arena_get(TSDN_NULL, ind, false);
+	assert_ptr_not_null(arena, "The huge arena should be initialized");
+	expect_str_eq(arena->name, "auto_oversize", "Wrong huge arena name");
+
+	ssize_t dirty = arena_dirty_decay_ms_default_get();
+	ssize_t muzzy = arena_muzzy_decay_ms_default_get();
+	expect_zd_eq(pa_decay_ms_get(&arena->pa_shard, extent_state_dirty),
+	    !background_thread_enabled() && dirty > 0 ? 0 : dirty,
+	    "Unexpected huge arena dirty decay");
+	expect_zd_eq(pa_decay_ms_get(&arena->pa_shard, extent_state_muzzy),
+	    !background_thread_enabled() && muzzy > 0 ? 0 : muzzy,
+	    "Unexpected huge arena muzzy decay");
+	dallocx(ptr, MALLOCX_TCACHE_NONE);
+}
+TEST_END
+
 TEST_BEGIN(huge_bind_thread) {
 	unsigned arena1, arena2;
 	size_t   sz = sizeof(unsigned);
@@ -107,5 +130,6 @@ TEST_END
 
 int
 main(void) {
-	return test(huge_allocation, huge_mallocx, huge_bind_thread);
+	return test(huge_explicit_init, huge_allocation, huge_mallocx,
+	    huge_bind_thread);
 }
