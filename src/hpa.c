@@ -819,12 +819,13 @@ hpa_try_alloc_batch_no_grow_locked(tsdn_t *tsdn, hpa_shard_t *shard,
 		const size_t nallocs = hpa_try_alloc_from_one_ps(tsdn, shard,
 		    size, max_nallocs - nsuccess, oom, results,
 		    deferred_work_generated);
-		if (nallocs == 0 || *oom) {
+		if (nallocs == 0) {
 			break;
 		}
+		/* A partial batch is already on results even on OOM. */
 		nsuccess += nallocs;
 		ps_count += 1;
-		if (min_nallocs <= nsuccess) {
+		if (*oom || min_nallocs <= nsuccess) {
 			break;
 		}
 	}
