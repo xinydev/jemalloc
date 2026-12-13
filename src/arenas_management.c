@@ -237,54 +237,37 @@ arena_choose_hard(tsd_t *tsd, bool internal) {
 	}
 
 	if (narenas_auto > 1) {
-		unsigned i, j, choose[2], first_null;
-		bool     is_new_arena[2];
-
 		/*
-		 * Determine binding for both non-internal and internal
-		 * allocation.
-		 *
-		 *   choose[0]: For application allocation.
-		 *   choose[1]: For internal metadata allocation.
+		 * Choose the first least-loaded arena separately for application
+		 * (0) and internal (1) allocations.  Thread counts can change as
+		 * other threads migrate or exit, so these are snapshots.
 		 */
-
-		for (j = 0; j < 2; j++) {
-			choose[j] = 0;
-			is_new_arena[j] = false;
-		}
-
-		first_null = narenas_auto;
+		unsigned choose[2] = {0, 0};
+		unsigned least[2] = {UINT_MAX, UINT_MAX};
+		bool     is_new_arena[2] = {false, false};
+		unsigned first_null = narenas_auto;
+		unsigned j;
 		malloc_mutex_lock(tsd_tsdn(tsd), &arenas_lock);
-		assert(arena_get(tsd_tsdn(tsd), 0, false) != NULL);
-		for (i = 1; i < narenas_auto; i++) {
-			if (arena_get(tsd_tsdn(tsd), i, false) != NULL) {
-				/*
-				 * Choose the first arena that has the lowest
-				 * number of threads assigned to it.
-				 */
-				for (j = 0; j < 2; j++) {
-					if (arena_nthreads_get(
-					        arena_get(
-					            tsd_tsdn(tsd), i, false),
-					        !!j)
-					    < arena_nthreads_get(
-					        arena_get(tsd_tsdn(tsd),
-					            choose[j], false),
-					        !!j)) {
-						choose[j] = i;
-					}
+		for (unsigned i = 0; i < narenas_auto; i++) {
+			arena_t *arena = arena_get(tsd_tsdn(tsd), i, false);
+			assert(i != 0 || arena != NULL);
+			if (arena == NULL) {
+				/* thread.arena can leave holes in the array. */
+				if (first_null == narenas_auto) {
+					first_null = i;
 				}
-			} else if (first_null == narenas_auto) {
-				/*
-				 * Record the index of the first uninitialized
-				 * arena, in case all extant arenas are in use.
-				 *
-				 * NB: It is possible for there to be
-				 * discontinuities in terms of initialized
-				 * versus uninitialized arenas, due to the
-				 * "thread.arena" mallctl.
-				 */
-				first_null = i;
+				continue;
+			}
+			for (j = 0; j < 2; j++) {
+				unsigned n = arena_nthreads_get(arena, !!j);
+				if (n < least[j]) {
+					least[j] = n;
+					choose[j] = i;
+				}
+			}
+			/* No later arena can improve either choice. */
+			if (least[0] == 0 && least[1] == 0) {
+				break;
 			}
 		}
 
