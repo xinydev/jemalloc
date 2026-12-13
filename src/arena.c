@@ -1176,7 +1176,8 @@ arena_ptr_array_flush_impl_small(tsdn_t *tsdn, szind_t binind,
 	}
 }
 
-JEMALLOC_ALWAYS_INLINE void
+/* Keep the large flush loop out of the small bin flush path. */
+JEMALLOC_NOINLINE static void
 arena_ptr_array_flush_impl_large(tsdn_t *tsdn, szind_t binind,
     cache_bin_ptr_array_t *arr, emap_batch_lookup_result_t *item_edata,
     cache_bin_sz_t nflush, arena_t *stats_arena,
@@ -1227,6 +1228,7 @@ arena_ptr_array_flush_impl_large(tsdn_t *tsdn, szind_t binind,
 
 		/* Deallocate whatever we can. */
 		unsigned ndeferred = 0;
+		bool     deferred_work_generated = false;
 		for (unsigned i = 0; i < nflush; i++) {
 			void *ptr = arr->ptr[i];
 			edata = item_edata[i].edata;
@@ -1248,7 +1250,13 @@ arena_ptr_array_flush_impl_large(tsdn_t *tsdn, szind_t binind,
 				/* See the comment in isfree. */
 				continue;
 			}
-			large_dalloc_finish(tsdn, edata);
+			deferred_work_generated |= large_dalloc_finish(
+			    tsdn, cur_arena, edata);
+		}
+		/* Purge or notify the worker once for this arena's batch. */
+		if (deferred_work_generated) {
+			pa_shard_handle_deferred_work(
+			    tsdn, &cur_arena->pa_shard);
 		}
 		arena_decay_ticks(tsdn, cur_arena, nflush - ndeferred);
 		nflush = ndeferred;

@@ -25,6 +25,34 @@ nstime_update_mock(nstime_t *time) {
 	}
 }
 
+TEST_BEGIN(test_large_flush_decay) {
+	test_skip_if(!config_stats || opt_hpa || is_background_thread_enabled()
+	    || (config_prof && opt_prof) || san_guard_enabled());
+
+	/* Interleave objects from two arenas in a single large bin. */
+	unsigned ids[2] = {do_arena_create(0, 0), do_arena_create(0, 0)};
+	void    *ptrs[8];
+	for (unsigned i = 0; i < ARRAY_SIZE(ptrs); i++) {
+		ptrs[i] = mallocx(SC_LARGE_MINCLASS,
+		    MALLOCX_TCACHE_NONE | MALLOCX_ARENA(ids[i % 2]));
+		assert_ptr_not_null(ptrs[i], "Unexpected allocation failure");
+	}
+
+	cache_bin_ptr_array_t arr = {ARRAY_SIZE(ptrs), ptrs};
+	cache_bin_stats_t     stats = {0};
+	arena_ptr_array_flush(tsd_fetch(), SC_NBINS, &arr, arr.n, false,
+	    arena_get(TSDN_NULL, ids[0], false), stats);
+
+	for (unsigned i = 0; i < ARRAY_SIZE(ids); i++) {
+		expect_u64_eq(get_arena_dirty_npurge(ids[i]), 1,
+		    "Expected a single purge per arena");
+		expect_zu_eq(get_arena_pdirty(ids[i]), 0,
+		    "All extents should have been purged");
+		do_arena_destroy(ids[i]);
+	}
+}
+TEST_END
+
 TEST_BEGIN(test_decay_ticks) {
 	test_skip_if(is_background_thread_enabled());
 	test_skip_if(opt_hpa);
@@ -469,7 +497,7 @@ TEST_END
 
 int
 main(void) {
-	return test(test_decay_ticks, test_decay_ticker,
+	return test(test_large_flush_decay, test_decay_ticks, test_decay_ticker,
 	    test_decay_nonmonotonic, test_decay_now, test_decay_never,
 	    test_pac_time_until_deferred_work);
 }

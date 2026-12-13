@@ -237,30 +237,26 @@ large_dalloc_prep_impl(
 	arena_extent_dalloc_large_prep(tsdn, arena, edata);
 }
 
-static void
-large_dalloc_finish_impl(tsdn_t *tsdn, arena_t *arena, edata_t *edata) {
-	bool deferred_work_generated = false;
-	pa_dalloc(tsdn, &arena->pa_shard, edata, &deferred_work_generated);
-	if (deferred_work_generated) {
-		pa_shard_handle_deferred_work(tsdn, &arena->pa_shard);
-	}
-}
-
 void
 large_dalloc_prep_locked(tsdn_t *tsdn, edata_t *edata) {
 	large_dalloc_prep_impl(tsdn, arena_get_from_edata(edata), edata, true);
 }
 
-void
-large_dalloc_finish(tsdn_t *tsdn, edata_t *edata) {
-	large_dalloc_finish_impl(tsdn, arena_get_from_edata(edata), edata);
+bool
+large_dalloc_finish(tsdn_t *tsdn, arena_t *arena, edata_t *edata) {
+	assert(arena == arena_get_from_edata(edata));
+	bool deferred_work_generated = false;
+	pa_dalloc(tsdn, &arena->pa_shard, edata, &deferred_work_generated);
+	return deferred_work_generated;
 }
 
 void
 large_dalloc(tsdn_t *tsdn, edata_t *edata) {
 	arena_t *arena = arena_get_from_edata(edata);
 	large_dalloc_prep_impl(tsdn, arena, edata, false);
-	large_dalloc_finish_impl(tsdn, arena, edata);
+	if (large_dalloc_finish(tsdn, arena, edata)) {
+		pa_shard_handle_deferred_work(tsdn, &arena->pa_shard);
+	}
 	arena_decay_tick(tsdn, arena);
 }
 

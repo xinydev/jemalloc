@@ -17,7 +17,8 @@ void *large_ralloc(tsdn_t *tsdn, arena_t *arena, void *ptr, size_t usize,
     size_t alignment, bool zero, tcache_t *tcache);
 
 void   large_dalloc_prep_locked(tsdn_t *tsdn, edata_t *edata);
-void   large_dalloc_finish(tsdn_t *tsdn, edata_t *edata);
+/* Returns whether the caller needs to handle deferred work for arena. */
+bool   large_dalloc_finish(tsdn_t *tsdn, arena_t *arena, edata_t *edata);
 void   large_dalloc(tsdn_t *tsdn, edata_t *edata);
 void   large_prof_info_get(
       tsd_t *tsd, edata_t *edata, prof_info_t *prof_info, bool reset_recent);
