@@ -1343,8 +1343,7 @@ ctl_arena_stats_amerge(tsdn_t *tsdn, ctl_arena_t *ctl_arena, arena_t *arena) {
 		    &ctl_arena->muzzy_decay_ms, &ctl_arena->pactive,
 		    &ctl_arena->pdirty, &ctl_arena->pmuzzy,
 		    &ctl_arena->astats->astats, ctl_arena->astats->bstats,
-		    ctl_arena->astats->lstats, ctl_arena->astats->estats,
-		    &ctl_arena->astats->hpastats);
+		    ctl_arena->astats->estats, &ctl_arena->astats->hpastats);
 
 		for (i = 0; i < SC_NBINS; i++) {
 			bin_stats_t *bstats =
@@ -1520,19 +1519,17 @@ ctl_arena_stats_sdmerge(
 
 		/* Merge stats for large allocations. */
 		for (i = 0; i < SC_NSIZES - SC_NBINS; i++) {
-			ctl_accum_locked_u64(&sdstats->lstats[i].nmalloc,
-			    &astats->lstats[i].nmalloc);
-			ctl_accum_locked_u64(&sdstats->lstats[i].ndalloc,
-			    &astats->lstats[i].ndalloc);
-			ctl_accum_locked_u64(&sdstats->lstats[i].nrequests,
-			    &astats->lstats[i].nrequests);
+			arena_stats_large_t *src = &astats->astats.lstats[i];
+			arena_stats_large_t *dst = &sdstats->astats.lstats[i];
+			ctl_accum_locked_u64(&dst->nmalloc, &src->nmalloc);
+			ctl_accum_locked_u64(&dst->ndalloc, &src->ndalloc);
+			ctl_accum_locked_u64(&dst->nrequests, &src->nrequests);
 			if (!destroyed) {
-				sdstats->lstats[i].curlextents +=
-				    astats->lstats[i].curlextents;
-				ctl_accum_locked_u64(&sdstats->lstats[i].active_bytes,
-				    &astats->lstats[i].active_bytes);
+				dst->curlextents += src->curlextents;
+				ctl_accum_locked_u64(
+				    &dst->active_bytes, &src->active_bytes);
 			} else {
-				assert(astats->lstats[i].curlextents == 0);
+				assert(src->curlextents == 0);
 			}
 		}
 
@@ -2202,8 +2199,9 @@ ctl_arena_lextent_allocated(unsigned arena_ind, unsigned lextent_ind) {
 	assert(arena_ind == MALLCTL_ARENAS_ALL
 	    || arena_ind == MALLCTL_ARENAS_DESTROYED
 	    || arena_ind <= ctl_narenas_get(tsd_tsdn(tsd)));
+	arena_stats_large_t *lstats = arenas_i(arena_ind)->astats->astats.lstats;
 	size_t allocated = (size_t)locked_read_u64_unsynchronized(
-	    &arenas_i(arena_ind)->astats->lstats[lextent_ind].active_bytes);
+	    &lstats[lextent_ind].active_bytes);
 	malloc_mutex_unlock(tsd_tsdn(tsd), &ctl_mtx);
 	return allocated;
 }
@@ -4409,18 +4407,18 @@ stats_arenas_i_bins_j_index(
 
 CTL_RO_CGEN(config_stats, stats_arenas_i_lextents_j_nmalloc,
     locked_read_u64_unsynchronized(
-        &arenas_i(mib[2])->astats->lstats[mib[4]].nmalloc),
+        &arenas_i(mib[2])->astats->astats.lstats[mib[4]].nmalloc),
     uint64_t)
 CTL_RO_CGEN(config_stats, stats_arenas_i_lextents_j_ndalloc,
     locked_read_u64_unsynchronized(
-        &arenas_i(mib[2])->astats->lstats[mib[4]].ndalloc),
+        &arenas_i(mib[2])->astats->astats.lstats[mib[4]].ndalloc),
     uint64_t)
 CTL_RO_CGEN(config_stats, stats_arenas_i_lextents_j_nrequests,
     locked_read_u64_unsynchronized(
-        &arenas_i(mib[2])->astats->lstats[mib[4]].nrequests),
+        &arenas_i(mib[2])->astats->astats.lstats[mib[4]].nrequests),
     uint64_t)
 CTL_RO_CGEN(config_stats, stats_arenas_i_lextents_j_curlextents,
-    arenas_i(mib[2])->astats->lstats[mib[4]].curlextents, size_t)
+    arenas_i(mib[2])->astats->astats.lstats[mib[4]].curlextents, size_t)
 
 static const ctl_named_node_t *
 stats_arenas_i_lextents_j_index(

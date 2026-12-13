@@ -93,7 +93,7 @@ void
 arena_stats_merge(tsdn_t *tsdn, arena_t *arena, unsigned *nthreads,
     const char **dss, ssize_t *dirty_decay_ms, ssize_t *muzzy_decay_ms,
     size_t *nactive, size_t *ndirty, size_t *nmuzzy, arena_stats_t *astats,
-    bin_stats_data_t *bstats, arena_stats_large_t *lstats, pac_estats_t *estats,
+    bin_stats_data_t *bstats, pac_estats_t *estats,
     hpa_shard_stats_t *hpastats) {
 	cassert(config_stats);
 
@@ -117,6 +117,7 @@ arena_stats_merge(tsdn_t *tsdn, arena_t *arena, unsigned *nthreads,
 	atomic_load_add_store_zu(&astats->internal, arena_internal_get(arena));
 	astats->metadata_thp += metadata_thp;
 
+	arena_stats_large_t *lstats = astats->lstats;
 	for (szind_t i = 0; i < SC_NSIZES - SC_NBINS; i++) {
 		/* ndalloc should be read before nmalloc,
 		 * since otherwise it is possible for ndalloc to be incremented,
