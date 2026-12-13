@@ -986,7 +986,7 @@ hpa_alloc(tsdn_t *tsdn, hpa_shard_t *shard, size_t size, size_t alignment,
 	    tsdn_witness_tsdp_get(tsdn), WITNESS_RANK_CORE, 0);
 
 	/* We don't handle alignment or zeroing for now. */
-	if (alignment > PAGE || zero) {
+	if (!hpa_alloc_supported(alignment, zero)) {
 		return NULL;
 	}
 

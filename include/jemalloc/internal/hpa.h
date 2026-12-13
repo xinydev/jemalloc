@@ -211,6 +211,12 @@ bool hpa_shard_init(tsdn_t *tsdn, hpa_shard_t *shard, hpa_central_t *central,
     emap_t *emap, base_t *base, edata_cache_t *edata_cache, unsigned ind,
     const hpa_shard_opts_t *opts, const sec_opts_t *sec_opts);
 
+/* Check requirements independent of the shard and its size limits. */
+static inline bool
+hpa_alloc_supported(size_t alignment, bool zero) {
+	return alignment <= PAGE && !zero;
+}
+
 edata_t *hpa_alloc(tsdn_t *tsdn, hpa_shard_t *shard, size_t size,
     size_t alignment, bool zero, bool guarded, bool frequent_reuse,
     bool *deferred_work_generated);

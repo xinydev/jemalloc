@@ -195,7 +195,9 @@ pa_alloc(tsdn_t *tsdn, pa_shard_t *shard, size_t size, size_t usize,
 
 	edata_t     *edata = NULL;
 	hpa_shard_t *hpa = NULL;
-	if (!guarded && pa_shard_uses_hpa(shard)) {
+	/* Avoid creating a shared shard for a request the HPA will reject. */
+	if (!guarded && pa_shard_uses_hpa(shard)
+	    && hpa_alloc_supported(alignment, zero)) {
 		/*
 		 * On the global HPA shard sets, usize picks the set and the
 		 * shard's index picks the set's shard; NULL if no set serves

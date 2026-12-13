@@ -251,6 +251,7 @@ wait_for_child_exit(pid_t pid) {
 		    "Unexpected child exit value %d", WEXITSTATUS(status));
 	}
 }
+#endif
 
 /*
  * Finds a slot of the last set with no shard that an automatic arena picks:
@@ -269,6 +270,24 @@ last_set_empty_slot(unsigned *ind) {
 	return false;
 }
 
+TEST_BEGIN(test_unsupported_alignment) {
+	test_skip_if(!sets_booted() || SC_LARGE_MINCLASS > last_set_size_max());
+	unsigned ind;
+	test_skip_if(!last_set_empty_slot(&ind));
+
+	/* A request going straight to the PAC should not create a shard. */
+	int flags = MALLOCX_ARENA(ind) | MALLOCX_TCACHE_NONE
+	    | MALLOCX_ALIGN(2 * PAGE);
+	void *p = mallocx(SC_LARGE_MINCLASS, flags);
+	assert_ptr_not_null(p, "Unexpected mallocx() failure");
+	expect_ptr_null(owner_of(p), "alignment requires the PAC");
+	expect_ptr_null(routed_shard(SC_LARGE_MINCLASS, ind),
+	    "an unsupported allocation created an HPA shard");
+	dallocx(p, MALLOCX_TCACHE_NONE);
+}
+TEST_END
+
+#ifndef _WIN32
 /*
  * In a child, creates the shard in slot ind of the last set by allocating
  * from arena ind, and returns it; _exit()s with code if that fails.
@@ -496,8 +515,9 @@ main(void) {
 	if (hpa_supported()) {
 		opt_hpa = true;
 	}
-	return test_no_reentrancy(test_boot, test_automatic_arenas,
-	    test_manual_arena, test_beyond_the_sets, test_resize,
-	    test_shared_shards, test_purge, test_fork, test_background_thread,
-	    test_fork_background_thread, test_fork_new_shard);
+	return test_no_reentrancy(test_boot, test_unsupported_alignment,
+	    test_automatic_arenas, test_manual_arena, test_beyond_the_sets,
+	    test_resize, test_shared_shards, test_purge, test_fork,
+	    test_background_thread, test_fork_background_thread,
+	    test_fork_new_shard);
 }
