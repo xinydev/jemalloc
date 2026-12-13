@@ -2808,6 +2808,10 @@ thread_tcache_ncached_max_write_ctl(tsd_t *tsd, const size_t *mib,
 		return 0;
 	}
 
+	/* Like thread.tcache.enabled, this tears down the current cache. */
+	if (tsd_reentrancy_level_get(tsd) > 0) {
+		return EFAULT;
+	}
 	return tcache_bins_ncached_max_write(tsd, settings, len) ? EINVAL : 0;
 }
 
@@ -2866,6 +2870,9 @@ thread_tcache_max_ctl(tsd_t *tsd, const size_t *mib, size_t miblen, void *oldp,
 		}
 		new_tcache_max = sz_s2u(new_tcache_max);
 		if (new_tcache_max != oldval) {
+			if (tsd_reentrancy_level_get(tsd) > 0) {
+				return EFAULT;
+			}
 			thread_tcache_max_set(tsd, new_tcache_max);
 		}
 	}
@@ -2876,7 +2883,8 @@ thread_tcache_max_ctl(tsd_t *tsd, const size_t *mib, size_t miblen, void *oldp,
 static int
 thread_tcache_flush_ctl(tsd_t *tsd, const size_t *mib, size_t miblen,
     void *oldp, size_t *oldlenp, void *newp, size_t newlen) {
-	if (!tcache_available(tsd)) {
+	/* A hook can be called in the middle of a flush. */
+	if (tsd_reentrancy_level_get(tsd) > 0 || !tcache_available(tsd)) {
 		return EFAULT;
 	}
 
@@ -2974,6 +2982,10 @@ thread_idle_ctl(tsd_t *tsd, const size_t *mib, size_t miblen, void *oldp,
 		return ret;
 	}
 
+	/* Neither the tcache nor the arena can be flushed recursively. */
+	if (tsd_reentrancy_level_get(tsd) > 0) {
+		return EFAULT;
+	}
 	if (tcache_available(tsd)) {
 		tcache_flush(tsd);
 	}
