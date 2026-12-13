@@ -382,6 +382,10 @@ arena_extent_alloc_large(
 	    alignment, /* slab */ false, zero_override, guarded,
 	    &deferred_work_generated);
 
+	if (deferred_work_generated) {
+		pa_shard_handle_deferred_work(tsdn, &arena->pa_shard);
+	}
+
 	if (edata == NULL) {
 		return NULL;
 	}
