@@ -1072,6 +1072,12 @@ tcache_flush_cache(tsd_t *tsd, tcache_t *tcache) {
 		if (tcache_bin_disabled(i, cache_bin, tcache_slow)) {
 			continue;
 		}
+		/* Avoid taking a bin lock when there is nothing to flush. */
+		if (cache_bin_ncached_get_local(cache_bin) == 0
+		    && cache_bin_nstashed_get_local(cache_bin) == 0
+		    && (!config_stats || cache_bin->tstats.nrequests == 0)) {
+			continue;
+		}
 		if (i < SC_NBINS) {
 			tcache_bin_flush_small(tsd, tcache, cache_bin, i, 0);
 		} else {
