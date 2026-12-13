@@ -1843,6 +1843,28 @@ do_realloc_nonnull_zero(void *ptr) {
 
 JEMALLOC_NOINLINE
 static void *
+realloc_null_fallback(size_t size) {
+	void          *ret;
+	static_opts_t  sopts;
+	dynamic_opts_t dopts;
+
+	static_opts_init(&sopts);
+	dynamic_opts_init(&dopts);
+
+	sopts.null_out_result_on_error = true;
+	sopts.set_errno_on_error = true;
+	sopts.oom_string = "<jemalloc>: Error in realloc(): out of memory\n";
+
+	dopts.result = &ret;
+	dopts.num_items = 1;
+	dopts.item_size = size;
+
+	imalloc(&sopts, &dopts);
+	return ret;
+}
+
+JEMALLOC_NOINLINE
+static void *
 realloc_default(void *ptr, size_t size) {
 	if (likely(ptr != NULL && size != 0)) {
 		return do_rallocx(ptr, size, 0, true);
@@ -1850,25 +1872,7 @@ realloc_default(void *ptr, size_t size) {
 		return do_realloc_nonnull_zero(ptr);
 	} else {
 		/* realloc(NULL, size) is equivalent to malloc(size). */
-		void *ret;
-
-		static_opts_t  sopts;
-		dynamic_opts_t dopts;
-
-		static_opts_init(&sopts);
-		dynamic_opts_init(&dopts);
-
-		sopts.null_out_result_on_error = true;
-		sopts.set_errno_on_error = true;
-		sopts.oom_string =
-		    "<jemalloc>: Error in realloc(): out of memory\n";
-
-		dopts.result = &ret;
-		dopts.num_items = 1;
-		dopts.item_size = size;
-
-		imalloc(&sopts, &dopts);
-		return ret;
+		return imalloc_fastpath(size, &realloc_null_fallback);
 	}
 }
 
