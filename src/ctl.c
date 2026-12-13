@@ -1579,7 +1579,6 @@ ctl_arena_init(tsd_t *tsd, const arena_config_t *config) {
 
 	if ((ctl_arena = ql_last(&ctl_arenas->destroyed, destroyed_link))
 	    != NULL) {
-		ql_remove(&ctl_arenas->destroyed, ctl_arena, destroyed_link);
 		arena_ind = ctl_arena->arena_ind;
 	} else {
 		arena_ind = ctl_arenas->narenas;
@@ -1595,7 +1594,11 @@ ctl_arena_init(tsd_t *tsd, const arena_config_t *config) {
 		return UINT_MAX;
 	}
 
-	if (arena_ind == ctl_arenas->narenas) {
+	/* Only consume a recycled index after initialization succeeds. */
+	if (ctl_arena != NULL) {
+		ql_remove(&ctl_arenas->destroyed, ctl_arena, destroyed_link);
+	} else {
+		assert(arena_ind == ctl_arenas->narenas);
 		ctl_arenas->narenas++;
 	}
 

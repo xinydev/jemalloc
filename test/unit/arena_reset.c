@@ -219,6 +219,26 @@ TEST_BEGIN(test_arena_destroy_initial) {
 }
 TEST_END
 
+TEST_BEGIN(test_arena_recycle_after_failure) {
+	unsigned arena_ind = do_arena_create(NULL);
+	do_arena_destroy(arena_ind);
+
+	/* Fail the metadata allocation for the recycled arena. */
+	extent_hooks_prep();
+	extent_hooks_t *h = &hooks;
+	unsigned        unused;
+	size_t          sz = sizeof(unused);
+	try_alloc = false;
+	int err = mallctl("arenas.create", &unused, &sz, &h, sizeof(h));
+	try_alloc = true;
+	expect_d_eq(err, EAGAIN, "Expected arena creation to fail");
+
+	unsigned retry = do_arena_create(NULL);
+	expect_u_eq(retry, arena_ind, "Failed creation lost the arena index");
+	do_arena_destroy(retry);
+}
+TEST_END
+
 TEST_BEGIN(test_arena_destroy_hooks_default) {
 	unsigned arena_ind, arena_ind_another, arena_ind_prev;
 	void   **ptrs;
@@ -410,8 +430,8 @@ TEST_END
 static test_status_t
 run_arena_reset(void) {
 	return test(test_arena_reset, test_arena_destroy_initial,
-	    test_arena_destroy_hooks_default, test_arena_destroy_hooks_unmap,
-	    test_arena_reset_nonfull_slabs);
+	    test_arena_recycle_after_failure, test_arena_destroy_hooks_default,
+	    test_arena_destroy_hooks_unmap, test_arena_reset_nonfull_slabs);
 }
 
 static const test_config_t arena_reset_configs[] = {
