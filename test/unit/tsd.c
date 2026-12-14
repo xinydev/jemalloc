@@ -207,6 +207,30 @@ TEST_BEGIN(test_tsd_reentrant_bootstrap) {
 TEST_END
 
 static void *
+thd_start_aligned_nallocx(void *arg) {
+	(void)arg;
+	tsd_t *tsd = tsd_fetch_min();
+	expect_u_eq(tsd_state_get(tsd), tsd_state_minimal_initialized,
+	    "Expected minimal TSD");
+	/* Avoid inferring unchanged TSD state from nallocx's pure attribute. */
+	size_t (*volatile query)(size_t, int) = nallocx;
+	expect_zu_eq(
+	    query(65, MALLOCX_ALIGN(64)), 128, "Unexpected aligned size");
+	expect_u_eq(tsd_state_get(tsd), tsd_state_minimal_initialized,
+	    "A size query should not fully initialize TSD");
+	return NULL;
+}
+
+TEST_BEGIN(test_tsd_aligned_nallocx) {
+	/* Debug lock checks use tsdn_fetch(). */
+	test_skip_if(config_debug);
+	thd_t thd;
+	thd_create(&thd, thd_start_aligned_nallocx, NULL);
+	thd_join(thd, NULL);
+}
+TEST_END
+
+static void *
 thd_start_dalloc_only(void *arg) {
 	void **ptrs = (void **)arg;
 
@@ -573,6 +597,6 @@ main(void) {
 
 	return test_no_reentrancy(test_tsd_main_thread, test_tsd_sub_thread,
 	    test_tsd_sub_thread_dalloc_only, test_tsd_reincarnation,
-	    test_tsd_reentrant_bootstrap,
+	    test_tsd_reentrant_bootstrap, test_tsd_aligned_nallocx,
 	    test_tsd_free_after_teardown, test_tsd_malloc_after_teardown);
 }

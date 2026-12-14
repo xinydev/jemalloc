@@ -2230,9 +2230,8 @@ nallocx_slow(size_t size, int flags) {
 		return 0;
 	}
 
-	tsdn_t *tsdn = tsdn_fetch();
-	check_entry_exit_locking(tsdn);
-
+	/* Only the debug lock checks in inallocx need thread state. */
+	tsdn_t *tsdn = config_debug ? tsdn_fetch() : TSDN_NULL;
 	size_t usize = inallocx(
 	    tsdn, size, flags, /* bump_empty_aligned_alloc */ false);
 	if (unlikely(usize > SC_LARGE_MAXCLASS)) {
@@ -2240,7 +2239,6 @@ nallocx_slow(size_t size, int flags) {
 		return 0;
 	}
 
-	check_entry_exit_locking(tsdn);
 	LOG("core.nallocx.exit", "result: %zu", usize);
 	return usize;
 }
