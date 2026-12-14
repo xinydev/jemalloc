@@ -577,7 +577,11 @@ prof_dump_flush(void *opaque, const char *s) {
 static void
 prof_dump_close(prof_dump_arg_t *arg) {
 	if (arg->prof_dump_fd != -1) {
-		close(arg->prof_dump_fd);
+		int ret = close(arg->prof_dump_fd);
+		if (!arg->error) {
+			prof_dump_check_possible_error(arg, ret != 0,
+			    "<jemalloc>: failed to close heap profile\n");
+		}
 	}
 }
 
@@ -648,13 +652,18 @@ prof_dump(
 	bool err = buf_writer_init(tsd_tsdn(tsd), &buf_writer, prof_dump_flush,
 	    &arg, prof_dump_buf, PROF_DUMP_BUFSIZE);
 	assert(!err);
-	prof_dump_impl(tsd, buf_writer_cb, &buf_writer, tdata, leakcheck);
-	prof_dump_maps(&buf_writer, maps);
+	/* Leak reporting still needs the snapshot if the file didn't open. */
+	if (!arg.error || leakcheck) {
+		prof_dump_impl(tsd, buf_writer_cb, &buf_writer, tdata, leakcheck);
+	}
+	if (!arg.error) {
+		prof_dump_maps(&buf_writer, maps);
+	}
 	buf_writer_terminate(tsd_tsdn(tsd), &buf_writer);
 	prof_dump_close(&arg);
 
 	prof_dump_hook_t dump_hook = prof_dump_hook_get();
-	if (dump_hook != NULL) {
+	if (!arg.error && dump_hook != NULL) {
 		dump_hook(filename);
 	}
 	malloc_mutex_unlock(tsd_tsdn(tsd), &prof_dump_mtx);

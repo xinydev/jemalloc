@@ -16,7 +16,7 @@
 typedef void (*prof_backtrace_hook_t)(void **, unsigned *, unsigned);
 
 /*
- * A callback hook that notifies about recently dumped heap profile.
+ * Called after a heap profile has been written and closed successfully.
  */
 typedef void (*prof_dump_hook_t)(const char *filename);
 

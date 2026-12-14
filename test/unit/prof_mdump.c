@@ -162,6 +162,13 @@ expect_write_failure(int count) {
 	    "Dumping stopped after a wrong number of writes");
 }
 
+static bool dump_notified;
+
+static void
+dump_notify(const char *filename) {
+	dump_notified = true;
+}
+
 TEST_BEGIN(test_mdump_output_error) {
 	test_skip_if(!config_prof);
 	test_skip_if(!config_debug);
@@ -169,6 +176,9 @@ TEST_BEGIN(test_mdump_output_error) {
 	prof_dump_open_file_t  *open_file_orig = prof_dump_open_file;
 	prof_dump_write_file_t *write_file_orig = prof_dump_write_file;
 
+	prof_dump_hook_t orig_hook = prof_dump_hook_get();
+	prof_dump_hook_set(dump_notify);
+	dump_notified = false;
 	prof_dump_write_file = prof_dump_write_file_error;
 
 	void *p = mallocx(1, 0);
@@ -180,6 +190,7 @@ TEST_BEGIN(test_mdump_output_error) {
 	 */
 	prof_dump_open_file = prof_dump_open_file_error;
 	expect_write_failure(0);
+	expect_false(dump_notified, "No dump was created");
 
 	/*
 	 * When the n-th write fails, there shouldn't be any more write, and
@@ -188,11 +199,18 @@ TEST_BEGIN(test_mdump_output_error) {
 	prof_dump_open_file = prof_dump_open_file_intercept;
 	expect_write_failure(1); /* First write fails. */
 	expect_write_failure(2); /* Second write fails. */
+	expect_false(dump_notified, "A partial dump is not complete");
+
+	prof_dump_write_file = write_file_orig;
+	expect_d_eq(mallctl("prof.dump", NULL, NULL, (void *)&test_filename,
+	                sizeof(test_filename)),
+	    0, "Subsequent dump should succeed");
+	expect_true(dump_notified, "Expected notification for a complete dump");
+	prof_dump_hook_set(orig_hook);
 
 	dallocx(p, 0);
 
 	prof_dump_open_file = open_file_orig;
-	prof_dump_write_file = write_file_orig;
 }
 TEST_END
 
