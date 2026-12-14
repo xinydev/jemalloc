@@ -125,9 +125,51 @@ JEMALLOC_FORMAT_ARG(3) emitter_gen_fmt(char *out_fmt, size_t out_size,
 	return out_fmt;
 }
 
+/*
+ * Values can include application-supplied arena and thread names.  Escape
+ * these incrementally so we need neither an allocation nor a length limit.
+ */
+static inline void
+emitter_json_emit_str(emitter_t *emitter, const char *str) {
+	static const char hex[] = "0123456789abcdef";
+	char              buf[256];
+	size_t            n = 0;
+
+	buf[n++] = '"';
+	for (; *str != '\0'; str++) {
+		/* Leave space for \u00xx, the closing quote and the NUL. */
+		if (n + 8 > sizeof(buf)) {
+			buf[n] = '\0';
+			emitter_printf(emitter, "%s", buf);
+			n = 0;
+		}
+		unsigned char c = (unsigned char)*str;
+		if (c < 0x20) {
+			buf[n++] = '\\';
+			buf[n++] = 'u';
+			buf[n++] = '0';
+			buf[n++] = '0';
+			buf[n++] = hex[c >> 4];
+			buf[n++] = hex[c & 0xf];
+		} else {
+			if (c == '"' || c == '\\') {
+				buf[n++] = '\\';
+			}
+			buf[n++] = *str;
+		}
+	}
+	buf[n++] = '"';
+	buf[n] = '\0';
+	emitter_printf(emitter, "%s", buf);
+}
+
 static inline void
 emitter_emit_str(emitter_t *emitter, emitter_justify_t justify, int width,
     char *fmt, size_t fmt_size, const char *str) {
+	if (emitter_outputs_json(emitter)) {
+		emitter_json_emit_str(emitter, str);
+		return;
+	}
 #define BUF_SIZE 256
 	char   buf[BUF_SIZE];
 	size_t str_written = malloc_snprintf(buf, BUF_SIZE, "\"%s\"", str);

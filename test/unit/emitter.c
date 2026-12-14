@@ -215,6 +215,20 @@ static const char *nested_dict_table =
     "  Another primitive: 123\n";
 
 static void
+emit_escaped(emitter_t *emitter) {
+	const char *name = "io\\pool \"A\"\t\n\037";
+	emitter_begin(emitter);
+	emitter_kv(emitter, "name", "Name", emitter_type_string, &name);
+	emitter_end(emitter);
+}
+
+static const char *escaped_json =
+    "{\n\t\"name\": \"io\\\\pool \\\"A\\\"\\u0009\\u000a\\u001f\"\n}\n";
+static const char *escaped_json_compact =
+    "{\"name\":\"io\\\\pool \\\"A\\\"\\u0009\\u000a\\u001f\"}";
+static const char *escaped_table = "Name: \"io\\pool \"A\"\t\n\037\"\n";
+
+static void
 emit_types(emitter_t *emitter) {
 	bool        b = false;
 	int         i = -123;
@@ -783,6 +797,7 @@ GENERATE_TEST(dict)
 GENERATE_TEST(table_printf)
 GENERATE_TEST(nested_dict)
 GENERATE_TEST(types)
+GENERATE_TEST(escaped)
 GENERATE_TEST(modal)
 GENERATE_TEST(json_array)
 GENERATE_TEST(json_nested_array)
@@ -794,7 +809,7 @@ GENERATE_TEST(col_table)
 int
 main(void) {
 	return test_no_reentrancy(test_dict, test_table_printf,
-	    test_nested_dict, test_types, test_modal, test_json_array,
-	    test_json_nested_array, test_table_row, test_row, test_sparse_row,
-	    test_col_table, test_col_desc_flags);
+	    test_nested_dict, test_types, test_escaped, test_modal,
+	    test_json_array, test_json_nested_array, test_table_row, test_row,
+	    test_sparse_row, test_col_table, test_col_desc_flags);
 }
