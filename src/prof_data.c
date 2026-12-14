@@ -270,7 +270,7 @@ prof_gctx_should_destroy(prof_gctx_t *gctx) {
 
 static bool
 prof_lookup_global(tsd_t *tsd, prof_bt_t *bt, prof_tdata_t *tdata,
-    void **p_btkey, prof_gctx_t **p_gctx, bool *p_new_gctx) {
+    void **p_btkey, prof_gctx_t **p_gctx) {
 	union {
 		prof_gctx_t *p;
 		void        *v;
@@ -317,7 +317,6 @@ prof_lookup_global(tsd_t *tsd, prof_bt_t *bt, prof_tdata_t *tdata,
 		malloc_mutex_lock(tsd_tsdn(tsd), gctx.p->lock);
 		gctx.p->nlimbo++;
 		malloc_mutex_unlock(tsd_tsdn(tsd), gctx.p->lock);
-		new_gctx = false;
 
 		if (tgctx.v != NULL) {
 			/* Lost race to insert. */
@@ -329,7 +328,6 @@ prof_lookup_global(tsd_t *tsd, prof_bt_t *bt, prof_tdata_t *tdata,
 
 	*p_btkey = btkey.v;
 	*p_gctx = gctx.p;
-	*p_new_gctx = new_gctx;
 	return false;
 }
 
@@ -356,25 +354,25 @@ prof_lookup(tsd_t *tsd, prof_bt_t *bt) {
 	if (not_found) {
 		void        *btkey;
 		prof_gctx_t *gctx;
-		bool         new_gctx, error;
+		bool         error;
 
 		/*
 		 * This thread's cache lacks bt.  Look for it in the global
 		 * cache.
 		 */
-		if (prof_lookup_global(
-		        tsd, bt, tdata, &btkey, &gctx, &new_gctx)) {
+		if (prof_lookup_global(tsd, bt, tdata, &btkey, &gctx)) {
 			return NULL;
 		}
 
-		/* Link a prof_tctx_t into gctx for this thread. */
+		/*
+		 * The lookup increments nlimbo for both new and existing
+		 * contexts.  Release the reference if linking the tctx fails.
+		 */
 		ret.v = iallocztm(tsd_tsdn(tsd), sizeof(prof_tctx_t),
 		    sz_size2index(sizeof(prof_tctx_t)), false, NULL, true,
 		    arena_ichoose(tsd, NULL), true);
 		if (ret.p == NULL) {
-			if (new_gctx) {
-				prof_gctx_try_destroy(tsd, tdata, gctx);
-			}
+			prof_gctx_try_destroy(tsd, tdata, gctx);
 			return NULL;
 		}
 		ret.p->tdata = tdata;
@@ -390,9 +388,7 @@ prof_lookup(tsd_t *tsd, prof_bt_t *bt) {
 		error = ckh_insert(tsd, &tdata->bt2tctx, btkey, ret.v);
 		malloc_mutex_unlock(tsd_tsdn(tsd), tdata->lock);
 		if (error) {
-			if (new_gctx) {
-				prof_gctx_try_destroy(tsd, tdata, gctx);
-			}
+			prof_gctx_try_destroy(tsd, tdata, gctx);
 			idalloctm(tsd_tsdn(tsd), ret.v, NULL, NULL, true, true);
 			return NULL;
 		}
