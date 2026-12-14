@@ -217,9 +217,13 @@ pac_alloc_real(tsdn_t *tsdn, pac_t *pac, ehooks_t *ehooks, size_t size,
 	 * so is still beneficial in improving the reuse of extents with some
 	 * limits.  This choice should be reevaluated if
 	 * pac_alloc_retained_batched_size is changed to be more aggressive.
+	 *
+	 * With immediate dirty decay (e.g. the oversize arena), there is
+	 * no reason to cache a tail. It would sit in the dirty pool until
+	 * a later operation triggered a purge.
 	 */
 	if (sz_large_size_classes_disabled() && edata == NULL
-	    && (maps_coalesce || opt_retain)) {
+	    && (maps_coalesce || opt_retain) && !pac_decay_immediately(pac)) {
 		size_t batched_size = pac_alloc_retained_batched_size(size);
 		/*
 		 * Note that ecache_alloc_grow will try to retrieve virtual

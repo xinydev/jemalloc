@@ -270,6 +270,27 @@ TEST_BEGIN(test_pac_batched_grow_caches_trailing_dirty) {
 }
 TEST_END
 
+TEST_BEGIN(test_pac_immediate_decay_does_not_batch) {
+	test_skip_if(!sz_large_size_classes_disabled()
+	    || !(maps_coalesce || opt_retain));
+
+	pac_test_hooks_reset();
+	pac_test_data_t *data = pac_test_data_init(
+	    /* custom_hooks */ true, /* dirty_decay_ms */ 0, -1);
+	pac_t *pac = &data->shard.pac;
+
+	/* One page of padding takes a hugepage request past a class. */
+	size_t   size = HUGEPAGE + PAGE;
+	edata_t *large = pac_alloc_expect(data, size, /* guarded */ false);
+	expect_zu_eq(ecache_npages_get(&pac->ecache_dirty), 0,
+	    "Immediate decay should not cache the unused part of a batch");
+
+	bool deferred_work_generated = false;
+	pac_dalloc(tsdn_fetch(), pac, large, &deferred_work_generated);
+	pac_test_data_destroy(data);
+}
+TEST_END
+
 TEST_BEGIN(test_pac_deferred_work_signals) {
 	pac_test_hooks_reset();
 	pac_test_data_t *data = pac_test_data_init(
@@ -434,6 +455,7 @@ int
 main(void) {
 	return test_no_reentrancy(test_pac_dirty_muzzy_alloc_priority,
 	    test_pac_batched_grow_caches_trailing_dirty,
+	    test_pac_immediate_decay_does_not_batch,
 	    test_pac_deferred_work_signals,
 	    test_pac_decay_dirty_to_muzzy_via_purge_lazy,
 	    test_pac_decay_retains_when_dalloc_fails,
