@@ -506,7 +506,8 @@ CTL_PROTO(stats_mutexes_reset)
 /******************************************************************************/
 /* mallctl tree. */
 
-#define NAME(n) {true}, n
+/* Record the length once for the linear search among named siblings. */
+#define NAME(n) {true}, sizeof("" n) - 1, n
 #define CHILD(t, c)                                                            \
 	sizeof(c##_node) / sizeof(ctl_##t##_node_t), (ctl_node_t *)c##_node,   \
 	    NULL
@@ -1950,8 +1951,8 @@ ctl_lookup(tsdn_t *tsdn, const ctl_named_node_t *starting_node,
 			for (j = 0; j < node->nchildren; j++) {
 				const ctl_named_node_t *child =
 				    ctl_named_children(node, j);
-				if (strlen(child->name) == elen
-				    && strncmp(elm, child->name, elen) == 0) {
+				if (child->namelen == elen
+				    && memcmp(elm, child->name, elen) == 0) {
 					node = child;
 					mib[i] = j;
 					break;

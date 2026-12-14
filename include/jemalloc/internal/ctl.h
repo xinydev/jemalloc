@@ -25,6 +25,7 @@ typedef struct ctl_node_s {
 
 typedef struct ctl_named_node_s {
 	ctl_node_t  node;
+	uint16_t    namelen;
 	const char *name;
 	/* If (nchildren == 0), this is a terminal node. */
 	size_t            nchildren;
