@@ -127,8 +127,8 @@ psset_hpdata_heap_index(const hpdata_t *ps) {
 	assert(!hpdata_full(ps));
 	assert(!hpdata_empty(ps));
 	size_t   longest_free_range = hpdata_longest_free_range_get(ps);
-	pszind_t pind = sz_psz2ind(
-	    sz_psz_quantize_floor(longest_free_range << LG_PAGE));
+	pszind_t pind = sz_psz_quantize_floor_ind(
+	    longest_free_range << LG_PAGE);
 	assert(pind < PSSET_NALLOC_BINS);
 	return pind;
 }
@@ -280,7 +280,7 @@ psset_purge_list_ind(hpdata_t *ps) {
 		}
 	}
 
-	pszind_t pind = sz_psz2ind(sz_psz_quantize_floor(ndirty << LG_PAGE));
+	pszind_t pind = sz_psz_quantize_floor_ind(ndirty << LG_PAGE);
 	/*
 	 * For non-empty slabs, we may reuse them again.  Prefer purging
 	 * non-hugeified slabs before hugeified ones then, among pages of
@@ -449,11 +449,11 @@ psset_pick_alloc(psset_t *psset, size_t size) {
 	assert((size & PAGE_MASK) == 0);
 	assert(size <= HUGEPAGE);
 
-	pszind_t  min_pind = sz_psz2ind(sz_psz_quantize_ceil(size));
+	pszind_t  min_pind = sz_psz_quantize_ceil_ind(size);
 	hpdata_t *ps = NULL;
 
 	/* See comments in eset_first_fit for why we enumerate search below. */
-	pszind_t pind_prev = sz_psz2ind(sz_psz_quantize_floor(size));
+	pszind_t pind_prev = sz_psz_quantize_floor_ind(size);
 	if (sz_large_size_classes_disabled() && pind_prev < min_pind) {
 		ps = psset_enumerate_search(psset, pind_prev, size);
 		if (ps != NULL) {

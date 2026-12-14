@@ -67,19 +67,12 @@ eset_stats_sub(eset_t *eset, pszind_t pind, size_t sz) {
 	    &eset->bin_stats[pind].nbytes, cur - sz, ATOMIC_RELAXED);
 }
 
-static inline pszind_t
-eset_size_pind(size_t size) {
-	assert(size > 0 && (size & PAGE_MASK) == 0);
-	/* PAGE padding advances the floored size to the next bucket. */
-	return sz_psz2ind(size - sz_large_pad + 1) - (sz_large_pad == 0);
-}
-
 void
 eset_insert(eset_t *eset, edata_t *edata) {
 	assert(edata_state_get(edata) == eset->state);
 
 	size_t   size = edata_size_get(edata);
-	pszind_t pind = eset_size_pind(size);
+	pszind_t pind = sz_psz_quantize_floor_ind(size);
 
 	edata_cmp_summary_t edata_cmp_summary = edata_cmp_summary_get(edata);
 	if (edata_heap_empty(&eset->bins[pind].heap)) {
@@ -124,7 +117,7 @@ eset_remove(eset_t *eset, edata_t *edata) {
 	    || edata_state_in_transition(edata_state_get(edata)));
 
 	size_t   size = edata_size_get(edata);
-	pszind_t pind = eset_size_pind(size);
+	pszind_t pind = sz_psz_quantize_floor_ind(size);
 	if (config_stats) {
 		eset_stats_sub(eset, pind, size);
 	}
@@ -238,11 +231,11 @@ eset_enumerate_search(eset_t *eset, size_t size, pszind_t bin_ind,
 static edata_t *
 eset_fit_alignment(
     eset_t *eset, size_t min_size, size_t max_size, size_t alignment) {
-	pszind_t pind = sz_psz2ind(sz_psz_quantize_ceil(min_size));
-	pszind_t pind_max = sz_psz2ind(sz_psz_quantize_ceil(max_size));
+	pszind_t pind = sz_psz_quantize_ceil_ind(min_size);
+	pszind_t pind_max = sz_psz_quantize_ceil_ind(max_size);
 
 	/* See comments in eset_first_fit for why we enumerate search below. */
-	pszind_t pind_prev = sz_psz2ind(sz_psz_quantize_floor(min_size));
+	pszind_t pind_prev = sz_psz_quantize_floor_ind(min_size);
 	if (sz_large_size_classes_disabled() && pind != pind_prev) {
 		edata_t *ret = NULL;
 		ret = eset_enumerate_alignment_search(
@@ -299,12 +292,11 @@ eset_first_fit(
 	edata_t                     *ret = NULL;
 	edata_cmp_summary_t ret_summ JEMALLOC_CC_SILENCE_INIT({0});
 
-	pszind_t pind = sz_psz2ind(sz_psz_quantize_ceil(size));
+	pszind_t pind = sz_psz_quantize_ceil_ind(size);
 
 	if (exact_only) {
 		if (sz_large_size_classes_disabled()) {
-			pszind_t pind_prev = sz_psz2ind(
-			    sz_psz_quantize_floor(size));
+			pszind_t pind_prev = sz_psz_quantize_floor_ind(size);
 			return eset_enumerate_search(eset, size, pind_prev,
 			    /* exact_only */ true, &ret_summ);
 		} else {
@@ -336,7 +328,7 @@ eset_first_fit(
 	 * in the range [1MB, 1.25MB), may contain candidates satisfying the
 	 * usize and thus should be enumerated.
 	 */
-	pszind_t pind_prev = sz_psz2ind(sz_psz_quantize_floor(size));
+	pszind_t pind_prev = sz_psz_quantize_floor_ind(size);
 	if (sz_large_size_classes_disabled() && pind != pind_prev) {
 		ret = eset_enumerate_search(eset, size, pind_prev,
 		    /* exact_only */ false, &ret_summ);

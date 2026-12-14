@@ -138,8 +138,29 @@ TEST_BEGIN(test_monotonic) {
 }
 TEST_END
 
+TEST_BEGIN(test_quantized_indices) {
+	/* Check both sides of every padded size class, including one page. */
+	for (pszind_t i = 0; i < SC_NPSIZES; i++) {
+		size_t boundary = sz_pind2sz(i) + sz_large_pad;
+		for (size_t size = boundary - PAGE; size <= boundary + PAGE;
+		     size += PAGE) {
+			if (size == 0
+			    || size > SC_LARGE_MAXCLASS + sz_large_pad) {
+				continue;
+			}
+			expect_u_eq(sz_psz_quantize_floor_ind(size),
+			    sz_psz2ind(sz_psz_quantize_floor(size)),
+			    "Wrong floor bucket for size %zu", size);
+			expect_u_eq(sz_psz_quantize_ceil_ind(size),
+			    sz_psz2ind(sz_psz_quantize_ceil(size)),
+			    "Wrong ceil bucket for size %zu", size);
+		}
+	}
+}
+TEST_END
+
 int
 main(void) {
-	return test(
-	    test_small_extent_size, test_large_extent_size, test_monotonic);
+	return test(test_small_extent_size, test_large_extent_size,
+	    test_monotonic, test_quantized_indices);
 }

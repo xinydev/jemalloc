@@ -477,6 +477,30 @@ sz_can_use_slab(size_t size) {
 	return size <= SC_SMALL_MAXCLASS;
 }
 
+/* Bucket indices equivalent to applying sz_psz2ind after quantization. */
+static inline pszind_t
+sz_psz_quantize_floor_ind(size_t size) {
+	assert(size > 0 && (size & PAGE_MASK) == 0);
+	/* PAGE padding advances the floored size to the next bucket. */
+	return sz_psz2ind(size - sz_large_pad + 1) - (sz_large_pad == 0);
+}
+
+static inline pszind_t
+sz_psz_quantize_ceil_ind(size_t size) {
+	assert(size > 0 && (size & PAGE_MASK) == 0);
+	if (size == PAGE) {
+		return 0;
+	}
+	if (unlikely(size > SC_LARGE_MAXCLASS)) {
+		return SC_NPSIZES;
+	}
+	/*
+	 * Round the unpadded request up to a page size class.  Adding a
+	 * page of padding moves that class into the next bucket.
+	 */
+	return sz_psz2ind(size - sz_large_pad) + (sz_large_pad != 0);
+}
+
 size_t sz_psz_quantize_floor(size_t size);
 size_t sz_psz_quantize_ceil(size_t size);
 
