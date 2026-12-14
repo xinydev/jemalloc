@@ -278,6 +278,15 @@ ph_empty(ph_t *ph) {
 	return ph->root == NULL;
 }
 
+/*
+ * Inserts keep the minimum at the root even with a nonempty aux-list.
+ * Unlike ph_first, peeking leaves the tree and enumeration order intact.
+ */
+JEMALLOC_ALWAYS_INLINE void *
+ph_peek(const ph_t *ph) {
+	return ph->root;
+}
+
 JEMALLOC_ALWAYS_INLINE void *
 ph_first(ph_t *ph, size_t offset, ph_cmp_t cmp) {
 	if (ph->root == NULL) {
@@ -520,6 +529,7 @@ ph_enumerate_next(
                                                                                \
 	a_attr void    a_prefix##_new(a_prefix##_t *ph);                       \
 	a_attr bool    a_prefix##_empty(a_prefix##_t *ph);                     \
+	a_attr a_type *a_prefix##_peek(const a_prefix##_t *ph);                \
 	a_attr a_type *a_prefix##_first(a_prefix##_t *ph);                     \
 	a_attr a_type *a_prefix##_any(a_prefix##_t *ph);                       \
 	a_attr void    a_prefix##_insert(a_prefix##_t *ph, a_type *phn);       \
@@ -544,6 +554,10 @@ ph_enumerate_next(
                                                                                \
 	a_attr bool a_prefix##_empty(a_prefix##_t *ph) {                       \
 		return ph_empty(&ph->ph);                                      \
+	}                                                                      \
+                                                                               \
+	a_attr a_type *a_prefix##_peek(const a_prefix##_t *ph) {               \
+		return ph_peek(&ph->ph);                                       \
 	}                                                                      \
                                                                                \
 	a_attr a_type *a_prefix##_first(a_prefix##_t *ph) {                    \

@@ -201,11 +201,29 @@ eset_enumerate_alignment_search(
 	return NULL;
 }
 
+static inline bool
+eset_size_matches(const edata_t *edata, size_t size, bool exact_only) {
+	size_t candidate_size = edata_size_get(edata);
+	return exact_only ? candidate_size == size : candidate_size >= size;
+}
+
 static edata_t *
 eset_enumerate_search(eset_t *eset, size_t size, pszind_t bin_ind,
     bool exact_only, edata_cmp_summary_t *ret_summ) {
-	if (edata_heap_empty(&eset->bins[bin_ind].heap)) {
+	/*
+	 * The minimum wins if it fits.  Avoid merging the auxiliary list
+	 * here since that could change which nodes the bounded search sees.
+	 */
+	edata_t *min = edata_heap_peek(&eset->bins[bin_ind].heap);
+	if (min == NULL) {
 		return NULL;
+	}
+	if (eset_size_matches(min, size, exact_only)) {
+		*ret_summ = eset->bins[bin_ind].heap_min;
+		assert(edata_cmp_summary_comp(
+		           *ret_summ, edata_cmp_summary_get(min))
+		    == 0);
+		return min;
 	}
 
 	edata_t                      *ret = NULL, *edata = NULL;
@@ -215,8 +233,7 @@ eset_enumerate_search(eset_t *eset, size_t size, pszind_t bin_ind,
 	while ((edata = edata_heap_enumerate_next(
 	            &eset->bins[bin_ind].heap, &helper))
 	    != NULL) {
-		if ((!exact_only && edata_size_get(edata) >= size)
-		    || (exact_only && edata_size_get(edata) == size)) {
+		if (eset_size_matches(edata, size, exact_only)) {
 			edata_cmp_summary_t temp_summ = edata_cmp_summary_get(
 			    edata);
 			if (ret == NULL

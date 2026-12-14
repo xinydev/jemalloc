@@ -184,6 +184,39 @@ TEST_BEGIN(test_eset_alignment_and_large_class_fallback) {
 }
 TEST_END
 
+TEST_BEGIN(test_eset_enumerate_minimum) {
+	test_skip_if(!sz_large_size_classes_disabled());
+
+	eset_t eset;
+	test_eset_init(&eset, extent_state_dirty);
+	size_t  floor = 16 * PAGE + sz_large_pad;
+	size_t  size = floor + PAGE;
+	edata_t small, best, newer, older;
+	test_edata_init(
+	    &small, ESET_TEST_ADDR_BASE, floor, 2, extent_state_dirty, false);
+	test_edata_init(&best, ESET_TEST_ADDR_BASE + HUGEPAGE, size, 3,
+	    extent_state_dirty, false);
+	test_edata_init(&newer, ESET_TEST_ADDR_BASE + 2 * HUGEPAGE, size, 4,
+	    extent_state_dirty, false);
+	test_edata_init(&older, ESET_TEST_ADDR_BASE + 3 * HUGEPAGE, 2 * floor,
+	    1, extent_state_dirty, false);
+	eset_insert(&eset, &small);
+	eset_insert(&eset, &best);
+	eset_insert(&eset, &newer);
+	eset_insert(&eset, &older);
+
+	expect_ptr_eq(eset_fit(&eset, size, PAGE, true, SC_PTR_BITS, false),
+	    &best, "Skip a minimum that is too small");
+	eset_remove(&eset, &small);
+	expect_ptr_eq(eset_fit(&eset, size, PAGE, true, SC_PTR_BITS, false),
+	    &best, "Use the matching minimum");
+	expect_ptr_eq(eset_fit(&eset, size, PAGE, false, SC_PTR_BITS, true),
+	    &best, "Prefer the smaller bin");
+	expect_ptr_eq(eset_fit(&eset, size, PAGE, false, SC_PTR_BITS, false),
+	    &older, "An older extent in another bin must still win");
+}
+TEST_END
+
 TEST_BEGIN(test_eset_exact_fit_large_class_disabled) {
 	test_skip_if(!sz_large_size_classes_disabled());
 
@@ -216,5 +249,6 @@ main(void) {
 	return test_no_reentrancy(test_eset_size_classes,
 	    test_eset_insert_remove_fit,
 	    test_eset_alignment_and_large_class_fallback,
+	    test_eset_enumerate_minimum,
 	    test_eset_exact_fit_large_class_disabled);
 }

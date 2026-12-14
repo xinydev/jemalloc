@@ -160,6 +160,29 @@ TEST_BEGIN(test_ph_empty) {
 }
 TEST_END
 
+TEST_BEGIN(test_ph_peek) {
+	heap_t heap;
+	heap_new(&heap);
+	node_t nodes[3];
+	for (unsigned i = 0; i < 3; i++) {
+		nodes[i].magic = NODE_MAGIC;
+		nodes[i].key = i;
+	}
+
+	expect_ptr_null(heap_peek(&heap), "Expected empty heap");
+	heap_insert(&heap, &nodes[1]);
+	heap_insert(&heap, &nodes[2]);
+	expect_ptr_eq(heap_peek(&heap), &nodes[1], "Wrong minimum");
+	expect_ptr_eq(node_next_get(&nodes[1]), &nodes[2],
+	    "Peeking should preserve the auxiliary list");
+	heap_insert(&heap, &nodes[0]);
+	expect_ptr_eq(heap_peek(&heap), &nodes[0], "Missed new minimum");
+	heap_remove(&heap, &nodes[0]);
+	expect_ptr_eq(
+	    heap_peek(&heap), &nodes[1], "Wrong minimum after removal");
+}
+TEST_END
+
 static void
 node_remove(heap_t *heap, node_t *node) {
 	heap_remove(heap, node);
@@ -344,5 +367,5 @@ TEST_END
 
 int
 main(void) {
-	return test(test_ph_empty, test_ph_random);
+	return test(test_ph_empty, test_ph_peek, test_ph_random);
 }
