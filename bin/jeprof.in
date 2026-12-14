@@ -79,6 +79,7 @@ my $PPROF_VERSION = "2.0";
 # These are the object tools we use which can come from a
 # user-specified location using --tools, from the JEPROF_TOOLS
 # environment variable, or from the environment.
+my %nm_has_demangle;
 my %obj_tool_map = (
   "objdump" => "objdump",
   "nm" => "nm",
@@ -5559,7 +5560,15 @@ sub GetProcedureBoundaries {
   my $demangle_flag = "";
   my $cppfilt_flag = "";
   my $to_devnull = ">$dev_null 2>&1";
-  if (system(ShellEscape($nm, "--demangle", $image) . $to_devnull) == 0) {
+  # Probing with the image can demangle and sort every symbol twice.
+  # Use --help when available, falling back to the original probe for
+  # tools that do not advertise their options.
+  unless (exists $nm_has_demangle{$nm}) {
+    my $nm_help = ShellEscape($nm, "--help");
+    $nm_has_demangle{$nm} = (qx/$nm_help 2>$dev_null/ =~ /\s--demangle\b/);
+  }
+  if ($nm_has_demangle{$nm} ||
+      system(ShellEscape($nm, "--demangle", $image) . $to_devnull) == 0) {
     # In this mode, we do "nm --demangle <foo>"
     $demangle_flag = "--demangle";
     $cppfilt_flag = "";
