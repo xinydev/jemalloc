@@ -202,11 +202,69 @@ TEST_BEGIN(test_background_thread_min_interval) {
 }
 TEST_END
 
+#ifdef JEMALLOC_BACKGROUND_THREAD
+static int (*create_orig)(
+    pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
+static bool       failed;
+static atomic_b_t retried;
+static uint64_t   runs_before, runs_after;
+
+static int
+create_fail_once(pthread_t *thread, const pthread_attr_t *attr,
+    void *(*entry)(void *), void *arg) {
+	/* Only fail a secondary worker, launched by thread 0. */
+	if (arg != NULL) {
+		if (!failed) {
+			failed = true;
+			runs_before = background_thread_info[0].tot_n_runs;
+			return EAGAIN;
+		}
+		if (!atomic_load_b(&retried, ATOMIC_RELAXED)) {
+			runs_after = background_thread_info[0].tot_n_runs;
+			atomic_store_b(&retried, true, ATOMIC_RELEASE);
+		}
+	}
+	return create_orig(thread, attr, entry, arg);
+}
+#endif
+
+TEST_BEGIN(test_background_thread_retry) {
+#ifdef JEMALLOC_BACKGROUND_THREAD
+	test_skip_if(!config_stats || max_background_threads < 2);
+	/* Make sure at least one secondary worker is needed. */
+	for (unsigned i = 0; i < 2; i++) {
+		unsigned arena;
+		size_t   sz = sizeof(arena);
+		assert_d_eq(mallctl("arenas.create", &arena, &sz, NULL, 0), 0,
+		    "Failed to create arena");
+	}
+	bool orig_abort = opt_abort;
+	opt_abort = false;
+	create_orig = pthread_create_fptr;
+	pthread_create_fptr = create_fail_once;
+	test_switch_background_thread_ctl(true);
+	for (unsigned i = 0;
+	     i < 500 && !atomic_load_b(&retried, ATOMIC_ACQUIRE); i++) {
+		sleep_ns(10 * 1000 * 1000);
+	}
+	test_switch_background_thread_ctl(false);
+	pthread_create_fptr = create_orig;
+	opt_abort = orig_abort;
+	expect_true(atomic_load_b(&retried, ATOMIC_ACQUIRE),
+	    "Worker creation was never retried");
+	expect_u64_gt(runs_after, runs_before,
+	    "Thread 0 must run its work and sleep loop before retrying");
+#else
+	test_skip_if(true);
+#endif
+}
+TEST_END
+
 int
 main(void) {
 	/* Background_thread creation tests reentrancy naturally. */
 	return test_no_reentrancy(test_background_thread_min_interval,
 	    test_background_thread_ctl,
 	    test_background_thread_running, test_background_thread_arena_reset,
-	    test_background_thread_stats_ctl);
+	    test_background_thread_stats_ctl, test_background_thread_retry);
 }

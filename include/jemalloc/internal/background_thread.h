@@ -104,6 +104,10 @@ void background_thread_serialize_lock(tsd_t *tsd, unsigned arena_ind);
 void background_thread_serialize_unlock(tsd_t *tsd, unsigned arena_ind);
 
 #ifdef JEMALLOC_PTHREAD_CREATE_WRAPPER
+#	ifdef JEMALLOC_JET
+extern int (*pthread_create_fptr)(pthread_t *__restrict, const pthread_attr_t *,
+    void *(*)(void *), void *__restrict);
+#	endif
 extern int pthread_create_wrapper(pthread_t *__restrict, const pthread_attr_t *,
     void *(*)(void *), void *__restrict);
 #endif

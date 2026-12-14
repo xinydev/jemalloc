@@ -109,7 +109,10 @@ background_thread_serialize_unlock(tsd_t *tsd, unsigned arena_ind) {
 
 #ifdef JEMALLOC_PTHREAD_CREATE_WRAPPER
 
-static int (*pthread_create_fptr)(pthread_t *__restrict, const pthread_attr_t *,
+#	ifndef JEMALLOC_JET
+static
+#	endif
+int (*pthread_create_fptr)(pthread_t *__restrict, const pthread_attr_t *,
     void *(*)(void *), void *__restrict);
 
 static void
@@ -302,10 +305,11 @@ background_thread_pause_check(tsdn_t *tsdn, background_thread_info_t *info) {
 }
 
 static inline void
-background_work_sleep_once(
-    tsdn_t *tsdn, background_thread_info_t *info, unsigned ind) {
-	uint64_t ns_until_deferred = DEFERRED_WORK_MAX;
+background_work_sleep_once(tsdn_t *tsdn, background_thread_info_t *info,
+    unsigned ind, bool retry_create) {
 	uint64_t min_interval_ns = background_thread_min_interval_ns();
+	uint64_t ns_until_deferred = retry_create ? min_interval_ns
+	                                          : DEFERRED_WORK_MAX;
 	unsigned narenas = narenas_total_get();
 	bool     slept_indefinitely = background_thread_indefinite_sleep(info);
 
@@ -441,7 +445,7 @@ background_thread_create_signals_masked(pthread_t *thread,
 static bool
 check_background_thread_creation(tsd_t *tsd,
     const size_t const_max_background_threads, unsigned *n_created,
-    bool *created_threads) {
+    bool *created_threads, bool *retry_create) {
 	bool ret = false;
 	if (likely(*n_created == n_background_threads)) {
 		return ret;
@@ -475,6 +479,7 @@ check_background_thread_creation(tsd_t *tsd,
 			(*n_created)++;
 			created_threads[i] = true;
 		} else {
+			*retry_create = true;
 			malloc_printf(
 			    "<jemalloc>: background thread "
 			    "creation failed (%d)\n",
@@ -511,18 +516,26 @@ background_thread0_work(tsd_t *tsd) {
 	}
 	/* Start working, and create more threads when asked. */
 	unsigned n_created = 1;
+	bool     retry_create = false;
 	while (background_thread_info[0].state != background_thread_stopped) {
 		if (background_thread_pause_check(
 		        tsd_tsdn(tsd), &background_thread_info[0])) {
 			continue;
 		}
-		if (check_background_thread_creation(tsd,
+		/*
+		 * If creation failed, let thread 0 service its own arenas
+		 * and wait one interval before retrying.  Recheck the state
+		 * first since the attempt dropped thread 0's mutex.
+		 */
+		if (!retry_create
+		    && check_background_thread_creation(tsd,
 		        const_max_background_threads, &n_created,
-		        created_threads)) {
+		        created_threads, &retry_create)) {
 			continue;
 		}
 		background_work_sleep_once(
-		    tsd_tsdn(tsd), &background_thread_info[0], 0);
+		    tsd_tsdn(tsd), &background_thread_info[0], 0, retry_create);
+		retry_create = false;
 	}
 
 	/*
@@ -567,7 +580,8 @@ background_work(tsd_t *tsd, size_t ind) {
 				continue;
 			}
 			background_work_sleep_once(
-			    tsd_tsdn(tsd), info, (unsigned)ind);
+			    tsd_tsdn(tsd), info, (unsigned)ind,
+			    /* retry_create */ false);
 		}
 	}
 	assert(info->state == background_thread_stopped);
