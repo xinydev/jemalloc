@@ -108,12 +108,13 @@ emitter_printf(emitter_t *emitter, const char *format, ...) {
 static inline const char *
 JEMALLOC_FORMAT_ARG(3) emitter_gen_fmt(char *out_fmt, size_t out_size,
     const char *fmt_specifier, emitter_justify_t justify, int width) {
+	/* JSON and unpadded table values already have the format we need. */
+	if (justify == emitter_justify_none) {
+		return fmt_specifier;
+	}
 	size_t written;
 	fmt_specifier++;
-	if (justify == emitter_justify_none) {
-		written = malloc_snprintf(
-		    out_fmt, out_size, "%%%s", fmt_specifier);
-	} else if (justify == emitter_justify_left) {
+	if (justify == emitter_justify_left) {
 		written = malloc_snprintf(
 		    out_fmt, out_size, "%%-%d%s", width, fmt_specifier);
 	} else {
