@@ -36,7 +36,8 @@ TEST_BEGIN(test_free_aligned_sized_sweep) {
 	expect_d_eq(mallctl("opt.tcache", (void *)&opt_tcache, &sz, NULL, 0), 0,
 	    "Unexpected mallctl() failure");
 
-	size_t alignments[] = {sizeof(void *), 16, 32, 64, 128, 256, 512, 1024, 2048, 4096};
+	size_t alignments[] = {sizeof(void *), 16, 32, 64, 128, 256, 512,
+	    1024, 2048, 4096, 8192};
 	for (size_t a = 0; a < sizeof(alignments) / sizeof(alignments[0]); a++) {
 		size_t alignment = alignments[a];
 		size_t sizes[] = {
