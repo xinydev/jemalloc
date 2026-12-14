@@ -278,6 +278,40 @@ TEST_BEGIN(test_decay) {
 }
 TEST_END
 
+TEST_BEGIN(test_decay_idle_backlog) {
+	decay_t decay;
+	memset(&decay, 0, sizeof(decay));
+	nstime_t now;
+	nstime_init_zero(&now);
+	assert_false(decay_init(&decay, &now, 1000), "Decay init failed");
+	uint64_t step = decay_epoch_duration_ns(&decay);
+
+	/* A single page can round down to a zero limit before it expires. */
+	nstime_init(&now, 2 * step);
+	expect_true(decay_maybe_advance_epoch(&decay, &now, 1), "");
+	nstime_init(&now, SMOOTHSTEP_NSTEPS * step);
+	expect_true(decay_maybe_advance_epoch(&decay, &now, 0), "");
+	expect_zu_eq(decay_npages_limit_get(&decay), 0, "");
+	expect_u64_lt(decay_ns_until_purge(&decay, 0, 0),
+	    DECAY_UNBOUNDED_TIME_TO_PURGE, "Backlog expired too early");
+
+	nstime_init(&now, (SMOOTHSTEP_NSTEPS + 2) * step);
+	expect_true(decay_maybe_advance_epoch(&decay, &now, 0), "");
+	expect_u64_eq(decay_ns_until_purge(&decay, 0, 0),
+	    DECAY_UNBOUNDED_TIME_TO_PURGE, "Expired history kept arena awake");
+
+	nstime_init(&now, (SMOOTHSTEP_NSTEPS + 4) * step);
+	expect_true(decay_maybe_advance_epoch(&decay, &now, 42), "");
+	expect_zu_eq(decay_epoch_npages_delta(&decay), 42,
+	    "Lost new pages after an idle period");
+	decay_reinit(&decay, &now, 1000);
+	expect_u64_eq(decay_ns_until_purge(&decay, 0, 0),
+	    DECAY_UNBOUNDED_TIME_TO_PURGE, "Reinit retained history");
+	expect_u64_eq(decay_ns_until_purge(&decay, 42, 10),
+	    SMOOTHSTEP_NSTEPS * step, "Reinit reused the previous page limit");
+}
+TEST_END
+
 TEST_BEGIN(test_decay_ns_until_purge) {
 	const uint64_t nepoch_init = 10;
 
@@ -402,7 +436,7 @@ int
 main(void) {
 	return test(test_decay_init, test_decay_ms_valid,
 	    test_decay_npages_purge_in, test_decay_maybe_advance_epoch,
-	    test_decay_timer_scale,
-	    test_decay_empty, test_decay, test_decay_ns_until_purge,
+	    test_decay_timer_scale, test_decay_empty, test_decay,
+	    test_decay_idle_backlog, test_decay_ns_until_purge,
 	    test_decay_early_wake_branches);
 }

@@ -44,6 +44,7 @@ decay_reinit(decay_t *decay, nstime_t *cur_time, ssize_t decay_ms) {
 	decay->jitter_state = (uint64_t)(uintptr_t)decay;
 	decay_deadline_init(decay);
 	decay->nunpurged = 0;
+	decay->backlog_end = 0;
 	memset(decay->backlog, 0, SMOOTHSTEP_NSTEPS * sizeof(size_t));
 }
 
@@ -121,26 +122,26 @@ decay_backlog_npages_limit(const decay_t *decay) {
 static void
 decay_backlog_update(
     decay_t *decay, uint64_t nadvance_u64, size_t current_npages) {
-	if (nadvance_u64 >= SMOOTHSTEP_NSTEPS) {
-		memset(decay->backlog, 0,
-		    (SMOOTHSTEP_NSTEPS - 1) * sizeof(size_t));
-	} else {
-		size_t nadvance_z = (size_t)nadvance_u64;
-
-		assert((uint64_t)nadvance_z == nadvance_u64);
-
-		memmove(decay->backlog, &decay->backlog[nadvance_z],
-		    (SMOOTHSTEP_NSTEPS - nadvance_z) * sizeof(size_t));
-		if (nadvance_z > 1) {
-			memset(&decay->backlog[SMOOTHSTEP_NSTEPS - nadvance_z],
-			    0, (nadvance_z - 1) * sizeof(size_t));
+	unsigned end = decay->backlog_end;
+	if (end != 0) {
+		unsigned keep = nadvance_u64 < end
+		    ? end - (unsigned)nadvance_u64
+		    : 0;
+		if (keep != 0) {
+			memmove(decay->backlog, &decay->backlog[end - keep],
+			    keep * sizeof(size_t));
 		}
+		memset(&decay->backlog[keep], 0, (end - keep) * sizeof(size_t));
+		decay->backlog_end = keep;
 	}
 
 	size_t npages_delta = (current_npages > decay->nunpurged)
 	    ? current_npages - decay->nunpurged
 	    : 0;
-	decay->backlog[SMOOTHSTEP_NSTEPS - 1] = npages_delta;
+	if (npages_delta != 0) {
+		decay->backlog[SMOOTHSTEP_NSTEPS - 1] = npages_delta;
+		decay->backlog_end = SMOOTHSTEP_NSTEPS;
+	}
 
 	if (config_debug) {
 		if (current_npages > decay->ceil_npages) {
@@ -208,7 +209,9 @@ decay_maybe_advance_epoch(
 	/* Update the backlog. */
 	decay_backlog_update(decay, nadvance_u64, npages_current);
 
-	decay->npages_limit = decay_backlog_npages_limit(decay);
+	decay->npages_limit = decay->backlog_end == 0
+	    ? 0
+	    : decay_backlog_npages_limit(decay);
 	decay->nunpurged = (decay->npages_limit > npages_current)
 	    ? decay->npages_limit
 	    : npages_current;
@@ -254,19 +257,11 @@ decay_ns_until_purge(
 	}
 	uint64_t decay_interval_ns = decay_epoch_duration_ns(decay);
 	assert(decay_interval_ns > 0);
-	if (npages_current == 0) {
-		unsigned i;
-		for (i = 0; i < SMOOTHSTEP_NSTEPS; i++) {
-			if (decay->backlog[i] > 0) {
-				break;
-			}
-		}
-		if (i == SMOOTHSTEP_NSTEPS) {
+	if (npages_current <= npages_threshold) {
+		if (npages_current == 0 && decay->backlog_end == 0) {
 			/* No dirty pages recorded.  Sleep indefinitely. */
 			return DECAY_UNBOUNDED_TIME_TO_PURGE;
 		}
-	}
-	if (npages_current <= npages_threshold) {
 		/* Use max interval. */
 		return decay_interval_ns * SMOOTHSTEP_NSTEPS;
 	}
@@ -280,7 +275,13 @@ decay_ns_until_purge(
 	if (npurge_lb > npages_threshold) {
 		return decay_interval_ns * lb;
 	}
-	npurge_ub = decay_npurge_after_interval(decay, ub);
+	/*
+	 * Over the full history the purge estimate is exactly the current
+	 * limit.  A reinitialized decay can still hold the previous limit
+	 * until the first epoch advance, but its backlog is empty.
+	 */
+	npurge_ub = decay->backlog_end == 0 ? 0 : decay->npages_limit;
+	assert(npurge_ub == decay_npurge_after_interval(decay, ub));
 	if (npurge_ub < npages_threshold) {
 		return decay_interval_ns * ub;
 	}

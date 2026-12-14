@@ -31,6 +31,8 @@ struct decay_s {
 	 * this decay structure.
 	 */
 	bool purging;
+	/* One past the newest nonzero backlog entry, or zero when empty. */
+	unsigned backlog_end;
 	/*
 	 * Approximate time in milliseconds from the creation of a set of unused
 	 * dirty pages until an equivalent set of unused dirty pages is purged
