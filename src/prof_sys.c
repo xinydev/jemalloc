@@ -686,14 +686,6 @@ prof_prefix_get(tsdn_t *tsdn) {
 	return prof_prefix == NULL ? opt_prof_prefix : prof_prefix;
 }
 
-static bool
-prof_prefix_is_empty(tsdn_t *tsdn) {
-	malloc_mutex_lock(tsdn, &prof_dump_filename_mtx);
-	bool ret = (prof_prefix_get(tsdn)[0] == '\0');
-	malloc_mutex_unlock(tsdn, &prof_dump_filename_mtx);
-	return ret;
-}
-
 #define DUMP_FILENAME_BUFSIZE (PATH_MAX + 1)
 #define VSEQ_INVALID UINT64_C(0xffffffffffffffff)
 static void
@@ -753,8 +745,12 @@ void
 prof_fdump_impl(tsd_t *tsd) {
 	char filename[DUMP_FILENAME_BUFSIZE];
 
-	assert(!prof_prefix_is_empty(tsd_tsdn(tsd)));
 	malloc_mutex_lock(tsd_tsdn(tsd), &prof_dump_filename_mtx);
+	/* prof.prefix may have been cleared since atexit registration. */
+	if (prof_prefix_get(tsd_tsdn(tsd))[0] == '\0') {
+		malloc_mutex_unlock(tsd_tsdn(tsd), &prof_dump_filename_mtx);
+		return;
+	}
 	prof_dump_filename(tsd, filename, 'f', VSEQ_INVALID);
 	malloc_mutex_unlock(tsd_tsdn(tsd), &prof_dump_filename_mtx);
 	prof_dump(tsd, false, filename, opt_prof_leak);

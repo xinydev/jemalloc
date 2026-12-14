@@ -51,7 +51,29 @@ TEST_BEGIN(test_idump) {
 }
 TEST_END
 
+TEST_BEGIN(test_final_prefix) {
+	test_skip_if(!config_prof);
+	const char            *prefix = "";
+	prof_dump_open_file_t *saved = prof_dump_open_file;
+	prof_dump_open_file = prof_dump_open_file_intercept;
+	expect_d_eq(mallctl("prof.prefix", NULL, NULL, &prefix, sizeof(prefix)),
+	    0, "Cannot clear the dump prefix");
+	did_prof_dump_open = false;
+	prof_fdump_impl(tsd_fetch());
+	expect_false(
+	    did_prof_dump_open, "Empty prefix should suppress the final dump");
+
+	prefix = TEST_PREFIX;
+	expect_d_eq(mallctl("prof.prefix", NULL, NULL, &prefix, sizeof(prefix)),
+	    0, "Cannot restore the dump prefix");
+	did_prof_dump_open = false;
+	prof_fdump_impl(tsd_fetch());
+	expect_true(did_prof_dump_open, "Expected the final dump");
+	prof_dump_open_file = saved;
+}
+TEST_END
+
 int
 main(void) {
-	return test(test_idump);
+	return test(test_idump, test_final_prefix);
 }
