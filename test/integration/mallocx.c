@@ -196,6 +196,35 @@ TEST_BEGIN(test_basic) {
 }
 TEST_END
 
+TEST_BEGIN(test_small_alignment) {
+	const size_t sizes[] = {1, 17, 65, 511, 4095, 4096, 4097};
+	for (size_t alignment = 2; alignment <= 8192; alignment <<= 1) {
+		int flags = MALLOCX_ALIGN(alignment);
+		for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+			size_t size = sizes[i];
+			size_t usize = nallocx(size, flags);
+			for (int j = 0; j < 4; j++) {
+				int opts = flags | (j % 2 ? MALLOCX_ZERO : 0);
+				unsigned char *p = mallocx(size, opts);
+				assert_ptr_not_null(p, "Allocation failed");
+				expect_zu_eq((uintptr_t)p & (alignment - 1), 0,
+				    "Incorrect alignment");
+				expect_zu_eq(sallocx(p, 0), usize,
+				    "Unexpected usable size");
+				if (opts & MALLOCX_ZERO) {
+					for (size_t k = 0; k < size; k++) {
+						expect_u_eq(p[k], 0,
+						    "Expected zeroed memory");
+					}
+				}
+				memset(p, 0x5a, size);
+				sdallocx(p, size, flags);
+			}
+		}
+	}
+}
+TEST_END
+
 TEST_BEGIN(test_alignment_and_size) {
 	const char *percpu_arena;
 	size_t      sz = sizeof(percpu_arena);
@@ -271,5 +300,5 @@ TEST_END
 int
 main(void) {
 	return test(test_overflow, test_oom, test_remote_free, test_basic,
-	    test_alignment_and_size);
+	    test_small_alignment, test_alignment_and_size);
 }
