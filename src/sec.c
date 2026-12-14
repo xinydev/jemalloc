@@ -421,7 +421,12 @@ sec_trim(tsdn_t *tsdn, sec_t *sec, edata_list_active_t *to_flush) {
 	size_t ntotal_bins = sec->opts.nshards * sec->npsizes;
 	for (size_t i = 0; i < ntotal_bins; i++) {
 		sec_bin_t *bin = &sec->bins[i];
-		if (malloc_mutex_trylock(tsdn, &bin->mtx)) {
+		/*
+		 * An empty bin already has a zero low water mark.  Like a
+		 * contended bin, a concurrent fill can wait for the next trim.
+		 */
+		if (atomic_load_zu(&bin->bytes_cur, ATOMIC_RELAXED) == 0
+		    || malloc_mutex_trylock(tsdn, &bin->mtx)) {
 			continue;
 		}
 		size_t bytes = atomic_load_zu(&bin->bytes_cur, ATOMIC_RELAXED);

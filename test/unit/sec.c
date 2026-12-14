@@ -712,6 +712,13 @@ TEST_BEGIN(test_sec_trim_low_water) {
 	sec_stats_merge(tsdn, &tdata.sec, &stats);
 	expect_zu_eq(stats.bytes, 0, "Empty bin");
 	expect_zu_eq(stats.bytes_pinned, 0, "No stale pinned bytes");
+	if (config_stats) {
+		sec_bin_t *bin = &tdata.sec.bins[0];
+		uint64_t   before = bin->mtx.prof_data.n_lock_ops;
+		sec_trim(tsdn, &tdata.sec, &list);
+		expect_u64_eq(bin->mtx.prof_data.n_lock_ops, before,
+		    "Trimming an empty bin should not acquire its mutex");
+	}
 	destroy_test_data(tsdn, &tdata);
 }
 TEST_END
