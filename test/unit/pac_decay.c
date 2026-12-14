@@ -389,7 +389,9 @@ TEST_BEGIN(test_decay_now) {
 	unsigned arena_ind = do_arena_create(0, 0);
 	expect_zu_eq(get_arena_pdirty(arena_ind), 0, "Unexpected dirty pages");
 	expect_zu_eq(get_arena_pmuzzy(arena_ind), 0, "Unexpected muzzy pages");
-	size_t sizes[] = {16, PAGE << 2, HUGEPAGE << 2};
+	tsdn_t     *tsdn = tsd_tsdn(tsd_fetch());
+	pa_shard_t *shard = &arena_get(tsdn, arena_ind, false)->pa_shard;
+	size_t      sizes[] = {16, PAGE << 2, HUGEPAGE << 2};
 	/* Verify that dirty/muzzy pages never linger after deallocation. */
 	for (unsigned i = 0; i < sizeof(sizes) / sizeof(size_t); i++) {
 		size_t size = sizes[i];
@@ -398,6 +400,8 @@ TEST_BEGIN(test_decay_now) {
 		    get_arena_pdirty(arena_ind), 0, "Unexpected dirty pages");
 		expect_zu_eq(
 		    get_arena_pmuzzy(arena_ind), 0, "Unexpected muzzy pages");
+		expect_u64_eq(pa_shard_time_until_deferred_work(tsdn, shard),
+		    DEFERRED_WORK_MAX, "Immediate decay should leave no work");
 	}
 	do_arena_destroy(arena_ind);
 }

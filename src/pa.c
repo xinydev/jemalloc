@@ -389,10 +389,19 @@ pa_shard_handle_deferred_work(tsdn_t *tsdn, pa_shard_t *shard) {
 	witness_assert_depth_to_rank(
 	    tsdn_witness_tsdp_get(tsdn), WITNESS_RANK_CORE, 0);
 
-	if (pac_decay_immediately(&shard->pac)) {
+	bool immediate = pac_decay_immediately(&shard->pac);
+	if (immediate) {
 		pac_decay_all_now(tsdn, &shard->pac, extent_state_dirty);
 	}
 	if (background_thread_enabled()) {
+		/*
+		 * After synchronous dirty purging, an idle worker would
+		 * just go back to sleep unless it has muzzy or HPA work.
+		 */
+		if (immediate && !opt_hpa
+		    && !pac_should_decay_muzzy(&shard->pac)) {
+			return;
+		}
 		pac_wake_bg_on_deferred(tsdn, &shard->pac);
 		/*
 		 * We cannot tell whether the PAC or the HPA generated the work,
