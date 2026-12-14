@@ -234,11 +234,13 @@ prof_try_log(tsd_t *tsd, size_t usize, prof_info_t *prof_info) {
 	}
 
 	if (!log_tables_initialized) {
-		bool err1 = ckh_new(tsd, &log_bt_node_set, PROF_CKH_MINITEMS,
-		    prof_bt_node_hash, prof_bt_node_keycomp);
-		bool err2 = ckh_new(tsd, &log_thr_node_set, PROF_CKH_MINITEMS,
-		    prof_thr_node_hash, prof_thr_node_keycomp);
-		if (err1 || err2) {
+		if (ckh_new(tsd, &log_bt_node_set, PROF_CKH_MINITEMS,
+		        prof_bt_node_hash, prof_bt_node_keycomp)) {
+			goto label_done;
+		}
+		if (ckh_new(tsd, &log_thr_node_set, PROF_CKH_MINITEMS,
+		        prof_thr_node_hash, prof_thr_node_keycomp)) {
+			ckh_delete(tsd, &log_bt_node_set);
 			goto label_done;
 		}
 		log_tables_initialized = true;
