@@ -195,9 +195,25 @@ hpdata_reserve_range(hpdata_t *hpdata, void *addr, size_t sz) {
 	hpdata_alloc_offset_t offset = {
 	    .index = ((uintptr_t)addr - (uintptr_t)hpdata_addr_get(hpdata))
 	        >> LG_PAGE};
+	size_t longest = hpdata_longest_free_range_get(hpdata);
+	size_t nfree = HUGEPAGE_PAGES - hpdata_nactive_get(hpdata);
+	/* In-place expansion always takes a prefix of a free run. */
+	bool prefix = offset.index == 0
+	    || fb_get(hpdata->active_pages, HUGEPAGE_PAGES, offset.index - 1);
+	bool rescan = !prefix
+	    || (nfree != longest
+	        && fb_ffs(hpdata->active_pages, HUGEPAGE_PAGES, offset.index)
+	            == offset.index + longest);
+
 	hpdata_reserve_alloc_offset(hpdata, sz, &offset);
-	hpdata_longest_free_range_set(
-	    hpdata, fb_urange_longest(hpdata->active_pages, HUGEPAGE_PAGES));
+	if (rescan) {
+		hpdata_longest_free_range_set(hpdata,
+		    fb_urange_longest(hpdata->active_pages, HUGEPAGE_PAGES));
+	} else if (longest == nfree) {
+		/* Only one run.  Shrink it by the length of the prefix. */
+		hpdata_longest_free_range_set(
+		    hpdata, longest - (sz >> LG_PAGE));
+	}
 	hpdata_assert_consistent(hpdata);
 }
 

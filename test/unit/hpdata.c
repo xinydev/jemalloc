@@ -304,6 +304,20 @@ TEST_BEGIN(test_reserve_range) {
 	hpdata_reserve_range(&hpdata, base + 16 * PAGE, 4 * PAGE);
 	expect_true(hpdata_consistent(&hpdata), "");
 	expect_zu_eq(12, hpdata_nactive_get(&hpdata), "");
+
+	/* Take a subrange from a shorter hole. */
+	hpdata_reserve_range(&hpdata, base + 6 * PAGE, PAGE);
+	expect_zu_eq(hpdata_longest_free_range_get(&hpdata),
+	    HUGEPAGE_PAGES - 20, "Longest run changed");
+
+	/* Split the longest run, then leave a smaller run than the hole. */
+	hpdata_reserve_range(&hpdata, base + 23 * PAGE, PAGE);
+	expect_zu_eq(hpdata_longest_free_range_get(&hpdata),
+	    HUGEPAGE_PAGES - 24, "Wrong remaining suffix");
+	hpdata_reserve_range(
+	    &hpdata, base + 24 * PAGE, (HUGEPAGE_PAGES - 25) * PAGE);
+	expect_zu_eq(hpdata_longest_free_range_get(&hpdata), 5,
+	    "Expected the run from pages 7 through 11 to be longest");
 }
 TEST_END
 
