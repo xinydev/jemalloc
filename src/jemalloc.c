@@ -1919,7 +1919,9 @@ ixallocx_prof(tsd_t *tsd, void *ptr, size_t old_usize, size_t size,
 	 * isn't changed by the ixalloc() call.
 	 */
 	prof_info_t old_prof_info;
-	prof_info_get(tsd, ptr, alloc_ctx, &old_prof_info);
+	if (config_debug) {
+		prof_info_get(tsd, ptr, alloc_ctx, &old_prof_info);
+	}
 
 	/*
 	 * usize isn't knowable before ixalloc() returns when extra is non-zero.
@@ -1960,7 +1962,9 @@ ixallocx_prof(tsd_t *tsd, void *ptr, size_t old_usize, size_t size,
 	 */
 	prof_info_t prof_info;
 	if (usize == old_usize) {
-		prof_info_get(tsd, ptr, alloc_ctx, &prof_info);
+		if (config_debug) {
+			prof_info_get(tsd, ptr, alloc_ctx, &prof_info);
+		}
 		prof_alloc_rollback(tsd, tctx);
 	} else {
 		/*
@@ -2009,8 +2013,11 @@ je_xallocx(void *ptr, size_t size, size_t extra, int flags) {
 	 * object associated with the ptr (though the content of the edata_t
 	 * object can be changed).
 	 */
-	edata_t *old_edata = emap_edata_lookup(
-	    tsd_tsdn(tsd), &arena_emap_global, ptr);
+	edata_t *old_edata = NULL;
+	if (config_debug) {
+		old_edata = emap_edata_lookup(
+		    tsd_tsdn(tsd), &arena_emap_global, ptr);
+	}
 
 	emap_alloc_ctx_t alloc_ctx;
 	emap_alloc_ctx_lookup(
