@@ -489,19 +489,19 @@ label_done:
 }
 
 struct prof_emitter_cb_arg_s {
-	int     fd;
-	ssize_t ret;
+	int  fd;
+	bool error;
 };
 
 static void
 prof_emitter_write_cb(void *opaque, const char *to_write) {
 	struct prof_emitter_cb_arg_s *arg = (struct prof_emitter_cb_arg_s *)
 	    opaque;
-	size_t bytes = strlen(to_write);
-	if (prof_log_dummy) {
-		return;
+	if (!prof_log_dummy && !arg->error) {
+		arg->error = prof_dump_write_file(
+		                 arg->fd, to_write, strlen(to_write))
+		    == -1;
 	}
-	arg->ret = malloc_write_fd(arg->fd, to_write, bytes);
 }
 
 /*
@@ -670,11 +670,10 @@ prof_log_stop(tsdn_t *tsdn) {
 		if (opt_abort) {
 			abort();
 		}
-		return true;
 	}
 
-	struct prof_emitter_cb_arg_s arg;
-	arg.fd = fd;
+	/* Emission frees the log nodes even if the file failed to open. */
+	struct prof_emitter_cb_arg_s arg = {fd, fd == -1};
 
 	buf_writer_t buf_writer;
 	buf_writer_init(tsdn, &buf_writer, prof_emitter_write_cb, &arg, NULL,
@@ -713,7 +712,7 @@ prof_log_stop(tsdn_t *tsdn) {
 	if (prof_log_dummy) {
 		return false;
 	}
-	return close(fd) || arg.ret == -1;
+	return fd == -1 || close(fd) != 0 || arg.error;
 }
 #undef PROF_LOG_STOP_BUFSIZE
 

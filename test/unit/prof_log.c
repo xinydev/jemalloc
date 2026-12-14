@@ -1,5 +1,6 @@
 #include "test/jemalloc_test.h"
 #include "jemalloc/internal/prof_log.h"
+#include "jemalloc/internal/prof_sys.h"
 
 extern size_t prof_log_bt_count(void);
 extern size_t prof_log_alloc_count(void);
@@ -170,6 +171,58 @@ TEST_BEGIN(test_prof_log_many_traces) {
 }
 TEST_END
 
+static unsigned nwrites;
+
+static ssize_t
+fail_first_write(int fd, const void *s, size_t len) {
+	return ++nwrites == 1 ? -1 : (ssize_t)len;
+}
+
+TEST_BEGIN(test_prof_log_output_error) {
+	test_skip_if(!config_prof);
+
+	bool saved_abort = opt_abort;
+	opt_abort = false;
+	prof_log_dummy_set(false);
+
+	/* A later buffer flush must not hide the first write error. */
+	prof_dump_write_file_t *saved_write = prof_dump_write_file;
+	prof_dump_write_file = fail_first_write;
+	const char *filename = "/dev/null";
+	nwrites = 0;
+	expect_d_eq(
+	    mallctl("prof.log_start", NULL, NULL, &filename, sizeof(filename)),
+	    0, "Failed to start logging");
+	/* Exceed the release build's log buffer as well. */
+	for (unsigned i = 0; i < 8; i++) {
+		f();
+	}
+	expect_d_eq(mallctl("prof.log_stop", NULL, NULL, NULL, 0), EFAULT,
+	    "Expected write failure");
+	expect_u_eq(nwrites, 1, "Unexpected writes after failure");
+	prof_dump_write_file = saved_write;
+	expect_log_empty();
+
+	/* A directory cannot be opened as a log file. */
+	const char *dir = ".";
+	expect_d_eq(mallctl("prof.log_start", NULL, NULL, &dir, sizeof(dir)), 0,
+	    "Failed to start logging");
+	f();
+	expect_zu_gt(prof_log_alloc_count(), 0, "Expected logged allocations");
+	expect_d_eq(mallctl("prof.log_stop", NULL, NULL, NULL, 0), EFAULT,
+	    "Expected file creation failure");
+	prof_log_dummy_set(true);
+	opt_abort = saved_abort;
+	expect_log_empty();
+	expect_rep();
+
+	expect_d_eq(mallctl("prof.log_start", NULL, NULL, NULL, 0), 0,
+	    "Failed to restart logging");
+	expect_d_eq(mallctl("prof.log_stop", NULL, NULL, NULL, 0), 0,
+	    "Failed to stop logging");
+}
+TEST_END
+
 int
 main(void) {
 	if (config_prof) {
@@ -177,5 +230,5 @@ main(void) {
 	}
 	return test_no_reentrancy(test_prof_log_many_logs,
 	    test_prof_log_many_traces, test_prof_log_many_threads,
-	    test_prof_log_free_after_reset);
+	    test_prof_log_free_after_reset, test_prof_log_output_error);
 }
