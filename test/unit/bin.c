@@ -158,7 +158,19 @@ TEST_BEGIN(test_bin_slab_reg_alloc_batch_partial) {
 	ptrs = mallocx(half * sizeof(void *), 0);
 	assert_ptr_not_null(ptrs, "Unexpected mallocx failure");
 
-	bin_slab_reg_alloc_batch(&slab, bin_info, half, ptrs);
+	/* Resume inside the first group, then cross a group boundary. */
+	edata_t single_slab = slab;
+	bin_slab_reg_alloc_batch(&slab, bin_info, 1, ptrs);
+	bin_slab_reg_alloc_batch(&slab, bin_info, half - 1, ptrs + 1);
+	for (unsigned i = 0; i < half; i++) {
+		expect_ptr_eq(ptrs[i],
+		    bin_slab_reg_alloc(&single_slab, bin_info),
+		    "Unexpected region at index %u", i);
+	}
+	expect_d_eq(memcmp(edata_slab_data_get(&slab)->bitmap,
+	                edata_slab_data_get(&single_slab)->bitmap,
+	                bitmap_size(&bin_info->bitmap_info)),
+	    0, "Partial refill should leave the same free regions");
 	expect_u_eq(edata_nfree_get(&slab), nregs - half,
 	    "Slab nfree should reflect partial batch alloc");
 

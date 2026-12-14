@@ -108,25 +108,41 @@ bin_slab_reg_alloc_batch(
 		    slab_data->bitmap, &bin_info->bitmap_info, group);
 		bitmap_t g = slab_data->bitmap[group];
 		size_t shift = group << LG_BITMAP_GROUP_NBITS;
+		/*
+		 * A fresh group, or the rest of one after a partial refill,
+		 * has all its free bits in a single run up to the top bit.
+		 * Generate the addresses with a fixed stride in this case.
+		 */
+		if ((g | (g - 1)) == ~(bitmap_t)0) {
+			size_t    bit = ffs_zu(g);
+			size_t    n = min_zu(cnt - i, BITMAP_GROUP_NBITS - bit);
+			uintptr_t addr = base + regsize * (shift + bit);
+			for (size_t j = 0; j < n; j++, addr += regsize) {
+				/* NOLINTNEXTLINE(performance-no-int-to-ptr) */
+				ptrs[i++] = (void *)addr;
+			}
+			g = n == BITMAP_GROUP_NBITS ? 0 : g << n;
+		} else {
 #if (!defined JEMALLOC_INTERNAL_POPCOUNTL) || (defined BITMAP_USE_TREE)
-		size_t nalloc = cnt - i;
+			size_t nalloc = cnt - i;
 #else
-		size_t nalloc = popcount_zu(g);
-		if (nalloc > (cnt - i)) {
-			nalloc = cnt - i;
-		}
-#endif
-		while (nalloc--) {
-			size_t bit = cfs_zu(&g);
-			size_t regind = shift + bit;
-			/* NOLINTNEXTLINE(performance-no-int-to-ptr) */
-			*(ptrs + i) = (void *)(base + regsize * regind);
-			i++;
-#if (!defined JEMALLOC_INTERNAL_POPCOUNTL) || (defined BITMAP_USE_TREE)
-			if (g == 0) {
-				break;
+			size_t nalloc = popcount_zu(g);
+			if (nalloc > (cnt - i)) {
+				nalloc = cnt - i;
 			}
 #endif
+			while (nalloc--) {
+				size_t bit = cfs_zu(&g);
+				size_t regind = shift + bit;
+				/* NOLINTNEXTLINE(performance-no-int-to-ptr) */
+				*(ptrs + i) = (void *)(base + regsize * regind);
+				i++;
+#if (!defined JEMALLOC_INTERNAL_POPCOUNTL) || (defined BITMAP_USE_TREE)
+				if (g == 0) {
+					break;
+				}
+#endif
+			}
 		}
 		bitmap_group_set(
 		    slab_data->bitmap, &bin_info->bitmap_info, group, g);
