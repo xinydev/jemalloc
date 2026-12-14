@@ -814,6 +814,17 @@ pac_decay_deferred_one(tsdn_t *tsdn, pac_t *pac, decay_t *decay,
 }
 
 /*
+ * Gradual decay has to age the backlog even on an empty cache.
+ * For immediate decay only a nonempty cache requires work.
+ * pac_maybe_decay_purge rechecks the setting under the lock.
+ */
+static inline bool
+pac_should_decay_deferred(const decay_t *decay, const ecache_t *ecache) {
+	ssize_t ms = decay_ms_read(decay);
+	return ms > 0 || (ms == 0 && ecache_npages_get(ecache) != 0);
+}
+
+/*
  * Non-forced deferred decay-purge for both the dirty and muzzy states, at the
  * given eagerness; corresponding decay->mtx are acquired internally.  Reports
  * per-state epoch-advance in *result.  JET_EXTERN: exposed for deterministic
@@ -825,15 +836,18 @@ pac_decay_deferred(tsdn_t *tsdn, pac_t *pac,
 	memset(result, 0, sizeof(*result));
 
 	bool contended;
-	result->dirty_epoch_advanced = pac_decay_deferred_one(tsdn, pac,
-	    &pac->decay_dirty, &pac->stats->decay_dirty, &pac->ecache_dirty,
-	    eagerness, &contended, &result->dirty_npages_new);
-	if (contended) {
-		/* When dirty decay is contended, don't wait on muzzy. */
-		return;
+	if (pac_should_decay_deferred(&pac->decay_dirty, &pac->ecache_dirty)) {
+		result->dirty_epoch_advanced = pac_decay_deferred_one(tsdn, pac,
+		    &pac->decay_dirty, &pac->stats->decay_dirty,
+		    &pac->ecache_dirty, eagerness, &contended,
+		    &result->dirty_npages_new);
+		if (contended) {
+			/* When dirty decay is contended, don't wait on muzzy. */
+			return;
+		}
 	}
 
-	if (!pac_should_decay_muzzy(pac)) {
+	if (!pac_should_decay_deferred(&pac->decay_muzzy, &pac->ecache_muzzy)) {
 		return;
 	}
 	result->muzzy_epoch_advanced = pac_decay_deferred_one(tsdn, pac,

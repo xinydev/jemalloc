@@ -1,5 +1,6 @@
 #include "test/jemalloc_test.h"
 
+#include "jemalloc/internal/deferral.h"
 #include "jemalloc/internal/pa.h"
 
 /*
@@ -391,6 +392,40 @@ TEST_BEGIN(test_pac_large_guarded_dalloc_unguards_before_caching) {
 }
 TEST_END
 
+TEST_BEGIN(test_pac_deferred_decay_modes) {
+	pac_test_hooks_reset();
+	pac_test_data_t *data = pac_test_data_init(true, -1, 0);
+	pac_t           *pac = &data->shard.pac;
+	tsdn_t          *tsdn = tsdn_fetch();
+	edata_t         *e = pac_alloc_expect(data, PAGE, false);
+	bool             deferred = false;
+	pac_dalloc(tsdn, pac, e, &deferred);
+
+	pac_deferred_work_result_t result;
+	pac_decay_deferred(tsdn, pac, PAC_PURGE_ALWAYS, &result);
+	expect_false(result.dirty_epoch_advanced, "Disabled decay advanced");
+	expect_zu_gt(ecache_npages_get(&pac->ecache_dirty), 0,
+	    "Disabled decay should keep dirty pages");
+	expect_u64_eq(pac_time_until_deferred_work(tsdn, pac),
+	    DEFERRED_WORK_MAX, "No gradual decay is scheduled");
+
+	expect_false(pac_decay_ms_set(tsdn, pac, extent_state_dirty, 1000),
+	    "Could not enable gradual decay");
+	e = pac_alloc_expect(data, PAGE, false);
+	pac_dalloc(tsdn, pac, e, &deferred);
+	expect_u64_lt(pac_time_until_deferred_work(tsdn, pac),
+	    DEFERRED_WORK_MAX, "Expected a finite deadline");
+	expect_false(pac_decay_ms_set(tsdn, pac, extent_state_dirty, 0),
+	    "Could not enable immediate decay");
+	e = pac_alloc_expect(data, PAGE, false);
+	pac_dalloc(tsdn, pac, e, &deferred);
+	pac_decay_deferred(tsdn, pac, PAC_PURGE_ALWAYS, &result);
+	expect_zu_eq(ecache_npages_get(&pac->ecache_dirty), 0,
+	    "Immediate decay should purge dirty pages");
+	pac_test_data_destroy(data);
+}
+TEST_END
+
 TEST_BEGIN(test_pac_deferred_never_does_not_purge) {
 	/*
 	 * PAC_PURGE_NEVER is the eagerness the application free path selects
@@ -440,5 +475,6 @@ main(void) {
 	    test_pac_non_pinned_dalloc_signals_deferred_work,
 	    test_pac_non_pinned_shrink_signals_deferred_work,
 	    test_pac_large_guarded_dalloc_unguards_before_caching,
+	    test_pac_deferred_decay_modes,
 	    test_pac_deferred_never_does_not_purge);
 }
