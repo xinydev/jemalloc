@@ -858,7 +858,7 @@ JEMALLOC_ATTR(nonnull(1))
 
 	if (likely(alignment >= sizeof(void *)
 	    && (alignment & (alignment - 1)) == 0
-	    && alignment <= SC_LOOKUP_MAXCLASS
+	    && alignment <= SC_LOOKUP_MAX_ALIGNMENT
 	    && size <= SC_LOOKUP_MAXCLASS)) {
 		size_t req_size = (size == 0 ? 1 : size);
 		size_t rounded_size = (req_size + alignment - 1) & ~(alignment - 1);
@@ -917,7 +917,7 @@ JEMALLOC_ATTR(malloc) JEMALLOC_ALLOC_SIZE(2)
 
 	if (likely(alignment != 0
 	    && (alignment & (alignment - 1)) == 0
-	    && alignment <= SC_LOOKUP_MAXCLASS
+	    && alignment <= SC_LOOKUP_MAX_ALIGNMENT
 	    && size <= SC_LOOKUP_MAXCLASS)) {
 		size_t req_size = (size == 0 ? 1 : size);
 		size_t rounded_size = (req_size + alignment - 1) & ~(alignment - 1);
@@ -1198,7 +1198,7 @@ je_free_aligned_sized(void *ptr, size_t alignment, size_t size) {
 	if (likely(ptr != NULL)) {
 		if (likely(alignment != 0
 		    && (alignment & (alignment - 1)) == 0
-		    && alignment <= SC_LOOKUP_MAXCLASS
+		    && alignment <= SC_LOOKUP_MAX_ALIGNMENT
 		    && size <= SC_LOOKUP_MAXCLASS)) {
 			size_t req_size = (size == 0 ? 1 : size);
 			size_t rounded_size = (req_size + alignment - 1) & ~(alignment - 1);

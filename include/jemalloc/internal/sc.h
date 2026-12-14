@@ -255,9 +255,19 @@
 #	error "Too many small size classes"
 #endif
 
-/* The largest size class in the lookup table, and its binary log. */
-#define SC_LG_MAX_LOOKUP 12
+/*
+ * Include common 8 KiB buffer requests on systems with 4 KiB or larger
+ * pages.  On smaller pages keep the lookup within the small classes.
+ */
+#if LG_PAGE_OR_MIN >= 12
+#	define SC_LG_MAX_LOOKUP 13
+#else
+#	define SC_LG_MAX_LOOKUP 12
+#endif
 #define SC_LOOKUP_MAXCLASS (1 << SC_LG_MAX_LOOKUP)
+
+/* Slabs guarantee at most page alignment, even for larger objects. */
+#define SC_LOOKUP_MAX_ALIGNMENT (1U << LG_PAGE_OR_MIN)
 
 /* Internal, only used for the definition of SC_SMALL_MAXCLASS. */
 #define SC_SMALL_MAX_BASE_FOR(_lg_page) (1 << ((_lg_page) + SC_LG_NGROUP - 1))
