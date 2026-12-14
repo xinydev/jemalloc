@@ -274,17 +274,33 @@ hpdata_reserve_alloc_offset(
 	const size_t npages = sz >> LG_PAGE;
 	const size_t index = offset->index;
 
-	fb_set_range(hpdata->active_pages, HUGEPAGE_PAGES, index, npages);
-	hpdata->h_nactive += npages;
-
+	assert(npages > 0 && index + npages <= HUGEPAGE_PAGES);
 	/*
-	 * We might be about to dirty some memory for the first time; update our
-	 * count if so.
+	 * Most allocations fit in one bitmap group.  Reuse the mask for
+	 * both bitmaps and count bits only for a partially touched range.
 	 */
-	size_t new_dirty = fb_ucount(
-	    hpdata->touched_pages, HUGEPAGE_PAGES, index, npages);
-	fb_set_range(hpdata->touched_pages, HUGEPAGE_PAGES, index, npages);
-	hpdata->h_ntouched += new_dirty;
+	size_t bit = index % FB_GROUP_BITS;
+	if (bit + npages <= FB_GROUP_BITS) {
+		size_t     group = index / FB_GROUP_BITS;
+		fb_group_t mask = (~(fb_group_t)0 >> (FB_GROUP_BITS - npages))
+		    << bit;
+		hpdata->active_pages[group] |= mask;
+		fb_group_t touched = hpdata->touched_pages[group] & mask;
+		if (touched != mask) {
+			hpdata->h_ntouched += touched == 0
+			    ? npages
+			    : npages - popcount_lu(touched);
+			hpdata->touched_pages[group] |= mask;
+		}
+	} else {
+		fb_set_range(
+		    hpdata->active_pages, HUGEPAGE_PAGES, index, npages);
+		hpdata->h_ntouched += fb_ucount(
+		    hpdata->touched_pages, HUGEPAGE_PAGES, index, npages);
+		fb_set_range(
+		    hpdata->touched_pages, HUGEPAGE_PAGES, index, npages);
+	}
+	hpdata->h_nactive += npages;
 
 	return (void *)((byte_t *)hpdata_addr_get(hpdata) + (index << LG_PAGE));
 }

@@ -284,6 +284,38 @@ TEST_BEGIN(test_layout) {
 }
 TEST_END
 
+TEST_BEGIN(test_reserve_touched) {
+	hpdata_t hpdata;
+	char    *base = (char *)HPDATA_ADDR;
+	hpdata_init(&hpdata, base, HPDATA_AGE, /* is_huge */ false);
+
+	hpdata_reserve_range(&hpdata, base, 4 * PAGE);
+	expect_zu_eq(hpdata_ntouched_get(&hpdata), 4, "First touch");
+	hpdata_unreserve(&hpdata, base + 2 * PAGE, 2 * PAGE);
+	hpdata_reserve_range(&hpdata, base + 2 * PAGE, 4 * PAGE);
+	expect_zu_eq(hpdata_ntouched_get(&hpdata), 6,
+	    "Only two pages in the mixed range are new");
+	expect_true(hpdata_consistent(&hpdata), "Mixed range");
+
+	hpdata_hugify(&hpdata);
+	hpdata_reserve_range(&hpdata, base + 6 * PAGE, PAGE);
+	expect_zu_eq(hpdata_ntouched_get(&hpdata), HUGEPAGE_PAGES,
+	    "All pages were already touched");
+	expect_true(hpdata_consistent(&hpdata), "Huge pageslab");
+
+	if (HUGEPAGE_PAGES > FB_GROUP_BITS) {
+		hpdata_init(&hpdata, base, HPDATA_AGE, /* is_huge */ false);
+		hpdata_reserve_range(&hpdata, base, FB_GROUP_BITS * PAGE);
+		char *last = base + (FB_GROUP_BITS - 1) * PAGE;
+		hpdata_unreserve(&hpdata, last, PAGE);
+		hpdata_reserve_range(&hpdata, last, 2 * PAGE);
+		expect_zu_eq(hpdata_ntouched_get(&hpdata), FB_GROUP_BITS + 1,
+		    "One new page across the group boundary");
+		expect_true(hpdata_consistent(&hpdata), "Cross-group range");
+	}
+}
+TEST_END
+
 TEST_BEGIN(test_reserve_range) {
 	hpdata_t hpdata;
 	hpdata_init(&hpdata, HPDATA_ADDR, HPDATA_AGE, /* is_huge */ false);
@@ -311,5 +343,5 @@ int
 main(void) {
 	return test_no_reentrancy(test_reserve_alloc, test_purge_simple,
 	    test_purge_intervening_dalloc, test_purge_over_retained,
-	    test_hugify, test_layout, test_reserve_range);
+	    test_hugify, test_layout, test_reserve_touched, test_reserve_range);
 }
