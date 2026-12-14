@@ -237,6 +237,40 @@ TEST_BEGIN(test_thread_migrate_arena) {
 }
 TEST_END
 
+static void *
+uncached_worker(void *arg) {
+	unsigned ind = *(unsigned *)arg;
+	bool     enable = false;
+	expect_d_eq(mallctl("thread.tcache.enabled", NULL, NULL, &enable,
+	                sizeof(enable)),
+	    0, "Failed to disable tcache");
+	expect_d_eq(mallctl("thread.arena", NULL, NULL, &ind, sizeof(ind)), 0,
+	    "Failed to bind arena");
+	void *p = mallocx(1024 * 1024, 0);
+	expect_ptr_not_null(p, "Unexpected mallocx failure");
+	dallocx(p, 0);
+	return NULL;
+}
+
+TEST_BEGIN(test_uncached_thread_exit) {
+	test_skip_if(background_thread_enabled() || opt_hpa);
+	test_skip_if(opt_oversize_threshold > 0
+	    && opt_oversize_threshold <= 2 * 1024 * 1024);
+
+	unsigned ind = do_arena_create(60000, 0);
+	thd_t    thd;
+	thd_create(&thd, uncached_worker, &ind);
+	thd_join(thd, NULL);
+
+	arena_t *arena = arena_get(tsdn_fetch(), ind, false);
+	expect_u_eq(
+	    arena_nthreads_get(arena, false), 0, "Worker should be gone");
+	expect_zu_eq(ecache_npages_get(&arena->pa_shard.pac.ecache_dirty), 0,
+	    "Last thread left dirty pages without a worker to purge them");
+	do_arena_destroy(ind);
+}
+TEST_END
+
 static atomic_b_t cleanup_skip_worker;
 
 static void *
@@ -333,5 +367,6 @@ main(void) {
 	    test_narenas_total_set_roundtrip, test_narenas_auto_set_roundtrip,
 	    test_manual_arena_base_set_roundtrip, test_arena_set_roundtrip,
 	    test_arena_init_creates_arena, test_arena_init_idempotent_auto,
-	    test_thread_migrate_arena, test_arena_cleanup, test_iarena_cleanup);
+	    test_thread_migrate_arena, test_uncached_thread_exit,
+	    test_arena_cleanup, test_iarena_cleanup);
 }

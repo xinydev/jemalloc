@@ -187,6 +187,14 @@ arena_bind(tsd_t *tsd, unsigned ind, bool internal) {
 	}
 }
 
+static void
+arena_purge_if_idle(tsd_t *tsd, arena_t *arena) {
+	if (arena_nthreads_get(arena, false) == 0
+	    && !background_thread_enabled()) {
+		pa_shard_flush(tsd_tsdn(tsd), &arena->pa_shard, /* all */ true);
+	}
+}
+
 void
 arena_migrate(tsd_t *tsd, arena_t *oldarena, arena_t *newarena) {
 	assert(oldarena != NULL);
@@ -195,16 +203,7 @@ arena_migrate(tsd_t *tsd, arena_t *oldarena, arena_t *newarena) {
 	arena_nthreads_dec(oldarena, false);
 	arena_nthreads_inc(newarena, false);
 	tsd_arena_set(tsd, newarena);
-
-	if (arena_nthreads_get(oldarena, false) == 0
-	    && !background_thread_enabled()) {
-		/*
-		 * Purge if the old arena has no associated threads anymore and
-		 * no background threads.
-		 */
-		pa_shard_flush(tsd_tsdn(tsd), &oldarena->pa_shard,
-		    /* all */ true);
-	}
+	arena_purge_if_idle(tsd, oldarena);
 }
 
 static void
@@ -356,5 +355,9 @@ arena_cleanup(tsd_t *tsd) {
 	arena = tsd_arena_get(tsd);
 	if (arena != NULL) {
 		arena_unbind(tsd, arena_ind_get(arena), false);
+		/* With a tcache, tcache_destroy does this after flushing it. */
+		if (!tcache_available(tsd)) {
+			arena_purge_if_idle(tsd, arena);
+		}
 	}
 }
