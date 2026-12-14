@@ -268,8 +268,49 @@ TEST_BEGIN(test_alignment_and_size) {
 }
 TEST_END
 
+TEST_BEGIN(test_explicit_tcache_arena) {
+	unsigned arena[2], tc[2];
+	size_t   sz = sizeof(unsigned);
+	for (unsigned i = 0; i < 2; i++) {
+		expect_d_eq(mallctl("arenas.create", &arena[i], &sz, NULL, 0),
+		    0, "Unexpected arena creation failure");
+		expect_d_eq(mallctl("tcache.create", &tc[i], &sz, NULL, 0), 0,
+		    "Unexpected tcache creation failure");
+	}
+	/* Alternate between two independent caches of the same size class. */
+	for (unsigned pass = 0; pass < 4; pass++) {
+		for (unsigned i = 0; i < 2; i++) {
+			int flags = MALLOCX_ARENA(arena[i])
+			    | MALLOCX_TCACHE(tc[i]);
+			void *p = mallocx(96, flags);
+			expect_ptr_not_null(p, "Unexpected mallocx() failure");
+			unsigned owner;
+			expect_d_eq(mallctl("arenas.lookup", &owner, &sz, &p,
+			                sizeof(p)),
+			    0, "Unexpected arena lookup failure");
+			expect_u_eq(owner, arena[i], "Wrong cache or arena");
+			dallocx(p, flags);
+			if (pass == 1) {
+				expect_d_eq(mallctl("tcache.flush", NULL, NULL,
+				                &tc[i], sizeof(tc[i])),
+				    0, "Unexpected tcache flush failure");
+			}
+		}
+	}
+	for (unsigned i = 0; i < 2; i++) {
+		expect_d_eq(mallctl("tcache.destroy", NULL, NULL, &tc[i],
+		                sizeof(tc[i])),
+		    0, "Unexpected tcache destroy failure");
+		char cmd[64];
+		malloc_snprintf(cmd, sizeof(cmd), "arena.%u.destroy", arena[i]);
+		expect_d_eq(mallctl(cmd, NULL, NULL, NULL, 0), 0,
+		    "Unexpected arena destroy failure");
+	}
+}
+TEST_END
+
 int
 main(void) {
 	return test(test_overflow, test_oom, test_remote_free, test_basic,
-	    test_alignment_and_size);
+	    test_alignment_and_size, test_explicit_tcache_arena);
 }

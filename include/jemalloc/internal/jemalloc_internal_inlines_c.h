@@ -268,12 +268,14 @@ fastpath_success_finish(
 
 /*
  * Core allocation fastpath for sizes <= SC_LOOKUP_MAXCLASS.
+ * A NULL tcache selects the automatic cache.
  * If usize_out is non-NULL, writes the allocation usize into *usize_out.
  * Returns false on fastpath failure (threshold reached, tcache miss, etc.);
  * on success stores the allocation in *ret_out and returns true.
  */
 JEMALLOC_ALWAYS_INLINE bool
-imalloc_fastpath_core(size_t size, void **ret_out, size_t *usize_out) {
+imalloc_fastpath_with_tcache(
+    size_t size, void **ret_out, size_t *usize_out, tcache_t *tcache) {
 	if (tsd_get_allocates() && unlikely(!malloc_initialized())) {
 		return false;
 	}
@@ -328,8 +330,10 @@ imalloc_fastpath_core(size_t size, void **ret_out, size_t *usize_out) {
 	}
 	assert(tsd_fast(tsd));
 
-	tcache_t *tcache = tsd_tcachep_get(tsd);
-	assert(tcache == tcache_get(tsd));
+	if (tcache == NULL) {
+		tcache = tsd_tcachep_get(tsd);
+		assert(tcache == tcache_get(tsd));
+	}
 	cache_bin_t *bin = &tcache->bins[ind];
 	/* Suppress spurious warning from static analysis */
 	assert(bin != NULL);
@@ -362,6 +366,11 @@ imalloc_fastpath_core(size_t size, void **ret_out, size_t *usize_out) {
 	}
 
 	return false;
+}
+
+JEMALLOC_ALWAYS_INLINE bool
+imalloc_fastpath_core(size_t size, void **ret_out, size_t *usize_out) {
+	return imalloc_fastpath_with_tcache(size, ret_out, usize_out, NULL);
 }
 
 /*

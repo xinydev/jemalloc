@@ -1545,6 +1545,35 @@ mallocx_slow(size_t size, int flags) {
 	return ret;
 }
 
+/*
+ * An explicit tcache can serve the same small allocation fast path as
+ * an automatic one. Keep lazy tcache creation and arena initialization
+ * on the regular path.
+ */
+JEMALLOC_NOINLINE
+static void *
+mallocx_explicit_tcache(size_t size, int flags) {
+	unsigned  tcache_ind = MALLOCX_TCACHE_GET(flags);
+	unsigned  arena_ind = mallocx_arena_get(flags);
+	tcache_t *tcache = tcaches[tcache_ind].tcache;
+	void     *ret;
+	if (size <= SC_LOOKUP_MAXCLASS && tcache != NULL
+	    && tcache != TCACHES_ELM_NEED_REINIT
+	    && (arena_ind == ARENA_IND_AUTOMATIC
+	        || arena_get(TSDN_NULL, arena_ind, false) != NULL)
+	    && imalloc_fastpath_with_tcache(size, &ret, NULL, tcache)) {
+		return ret;
+	}
+
+	static_opts_t  sopts;
+	dynamic_opts_t dopts;
+	mallocx_default_opts_init(&sopts, &dopts, &ret, size);
+	dopts.tcache_ind = tcache_ind;
+	dopts.arena_ind = arena_ind;
+	imalloc(&sopts, &dopts);
+	return ret;
+}
+
 JEMALLOC_EXPORT
 JEMALLOC_ALLOCATOR JEMALLOC_RESTRICT_RETURN void JEMALLOC_NOTHROW *
 JEMALLOC_ATTR(malloc) JEMALLOC_ALLOC_SIZE(1)
@@ -1561,7 +1590,13 @@ JEMALLOC_ATTR(malloc) JEMALLOC_ALLOC_SIZE(1)
 		return ret;
 	}
 
-	void *ret = mallocx_slow(size, flags);
+	void *ret;
+	if ((flags & MALLOCX_TCACHE_MASK) <= MALLOCX_TCACHE_NONE
+	    || (flags & (MALLOCX_LG_ALIGN_MASK | MALLOCX_ZERO)) != 0) {
+		ret = mallocx_slow(size, flags);
+	} else {
+		ret = mallocx_explicit_tcache(size, flags);
+	}
 
 	LOG("core.mallocx.exit", "result: %p", ret);
 	return ret;
