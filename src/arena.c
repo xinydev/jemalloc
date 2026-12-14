@@ -1028,11 +1028,6 @@ arena_ptr_array_flush_impl_small(tsdn_t *tsdn, szind_t binind,
     cache_bin_sz_t nflush, arena_t *stats_arena,
     cache_bin_stats_t **merge_stats) {
 	/*
-	 * Each object can empty at most one slab. Save empty slabs in the
-	 * processed prefix of item_edata for deallocation after unlocking.
-	 */
-	unsigned dalloc_count = 0;
-	/*
 	 * We're about to grab a bunch of locks.  If one of them happens to be
 	 * the one guarding the arena-level stats counters we flush our
 	 * thread-local ones to, we do so under one critical section.
@@ -1046,7 +1041,6 @@ arena_ptr_array_flush_impl_small(tsdn_t *tsdn, szind_t binind,
 	unsigned flush_start = 0;
 
 	while (flush_start < nflush) {
-		assert(dalloc_count <= flush_start);
 		/*
 		 * After our partitioning step, all objects to flush will be in
 		 * the half-open range [prev_flush_start, flush_start), and
@@ -1129,7 +1123,12 @@ arena_ptr_array_flush_impl_small(tsdn_t *tsdn, szind_t binind,
 			*merge_stats = NULL;
 		}
 
-		/* Next flush objects. */
+		/*
+		 * Each object can empty at most one slab.  Save empty slabs
+		 * in the processed prefix of item_edata until we unlock.
+		 */
+		unsigned dalloc_count = 0;
+
 		/* Init only to avoid used-uninitialized warning. */
 		bin_dalloc_locked_info_t dalloc_bin_info = {0};
 		bin_dalloc_locked_begin(&dalloc_bin_info, binind);
@@ -1153,12 +1152,23 @@ arena_ptr_array_flush_impl_small(tsdn_t *tsdn, szind_t binind,
 
 		arena_decay_ticks(
 		    tsdn, cur_arena, flush_start - prev_flush_start);
-	}
 
-	/* Handle all deferred slab dalloc. */
-	for (unsigned i = 0; i < dalloc_count; i++) {
-		edata_t *slab = item_edata[i].edata;
-		arena_slab_dalloc(tsdn, arena_get_from_edata(slab), slab);
+		/*
+		 * All slabs from this bin belong to cur_arena.  Return
+		 * them outside the lock, then purge or wake the worker
+		 * once for the entire batch.
+		 */
+		bool deferred = false;
+		for (unsigned i = 0; i < dalloc_count; i++) {
+			bool generated = false;
+			pa_dalloc(tsdn, &cur_arena->pa_shard,
+			    item_edata[i].edata, &generated);
+			deferred |= generated;
+		}
+		if (deferred) {
+			pa_shard_handle_deferred_work(
+			    tsdn, &cur_arena->pa_shard);
+		}
 	}
 
 	if (config_stats && *merge_stats != NULL) {

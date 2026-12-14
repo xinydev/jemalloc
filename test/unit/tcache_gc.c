@@ -1,4 +1,5 @@
 #include "test/jemalloc_test.h"
+#include "test/arena_util.h"
 
 extern cache_bin_sz_t tcache_gc_small_nremote_get(
     cache_bin_t *cache_bin, void *addr, uintptr_t *addr_min,
@@ -196,8 +197,40 @@ TEST_BEGIN(test_tcache_gc_wait) {
 }
 TEST_END
 
+TEST_BEGIN(test_flush_immediate_decay) {
+	test_skip_if(!config_stats || opt_prof || opt_hpa);
+	test_skip_if(is_background_thread_enabled());
+
+	/* Mix slabs from two arenas in a single flush. */
+	unsigned arena_ind[2] = {do_arena_create(0, 0), do_arena_create(0, 0)};
+	void    *ptrs[8];
+	for (unsigned i = 0; i < 8; i++) {
+		ptrs[i] = do_mallocx(PAGE,
+		    MALLOCX_ARENA(arena_ind[i % 2]) | MALLOCX_TCACHE_NONE);
+	}
+	uint64_t before[2];
+	for (unsigned i = 0; i < 2; i++) {
+		before[i] = get_arena_dirty_npurge(arena_ind[i]);
+	}
+
+	tsd_t                *tsd = tsd_fetch();
+	cache_bin_ptr_array_t arr = {8, ptrs};
+	cache_bin_stats_t     stats = {0};
+	arena_ptr_array_flush(tsd, sz_size2index(PAGE), &arr, arr.n,
+	    /* small */ true, arena_get(tsd_tsdn(tsd), arena_ind[0], false),
+	    stats);
+	for (unsigned i = 0; i < 2; i++) {
+		expect_zu_eq(get_arena_pdirty(arena_ind[i]), 0,
+		    "Flush must finish immediate decay for each arena");
+		expect_u64_le(get_arena_dirty_npurge(arena_ind[i]) - before[i],
+		    1, "Flush should not purge each slab separately");
+		do_arena_destroy(arena_ind[i]);
+	}
+}
+TEST_END
+
 int
 main(void) {
-	return test_no_reentrancy(
-	    test_tcache_gc_small_remote_count_and_shuffle, test_tcache_gc_wait);
+	return test_no_reentrancy(test_tcache_gc_small_remote_count_and_shuffle,
+	    test_tcache_gc_wait, test_flush_immediate_decay);
 }
