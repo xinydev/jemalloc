@@ -174,6 +174,8 @@ void pa_shard_destroy(tsdn_t *tsdn, pa_shard_t *shard);
  * to the OS -- the "save as much memory as possible" path.
  */
 void pa_shard_flush(tsdn_t *tsdn, pa_shard_t *shard, bool all);
+/* Explicit arena purge, including the HPA pages of a private shard. */
+void pa_shard_purge(tsdn_t *tsdn, pa_shard_t *shard);
 
 /*
  * Gets an edata for the given allocation.  size is the extent size; usize is

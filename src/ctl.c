@@ -3108,8 +3108,7 @@ arena_i_decay(tsdn_t *tsdn, unsigned arena_ind, bool all) {
 	for (unsigned i = 0; i < count; i++) {
 		if (tarenas[i] != NULL) {
 			if (all) {
-				pa_shard_flush(tsdn, &tarenas[i]->pa_shard,
-				    true);
+				pa_shard_purge(tsdn, &tarenas[i]->pa_shard);
 			} else {
 				pa_shard_do_deferred_work(
 				    tsdn, &tarenas[i]->pa_shard, false);
@@ -3121,7 +3120,7 @@ arena_i_decay(tsdn_t *tsdn, unsigned arena_ind, bool all) {
 	 * share; purging all arenas flushes them as it does arenas' own shards.
 	 */
 	if (decay_all && all) {
-		hpa_shard_sets_flush(tsdn, &hpa_shard_sets_global);
+		hpa_shard_sets_purge(tsdn, &hpa_shard_sets_global);
 	}
 }
 

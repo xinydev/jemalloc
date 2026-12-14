@@ -208,6 +208,8 @@ purge(const char *arena) {
 	    "Unexpected mallctl() failure");
 }
 
+static size_t shard_ndirty(hpa_shard_t *shard);
+
 TEST_BEGIN(test_purge) {
 	test_skip_if(!sets_booted());
 	/* With 64 KiB pages, the sets do not serve the size below. */
@@ -227,12 +229,17 @@ TEST_BEGIN(test_purge) {
 	size_t cached = sec_bytes(shard);
 	test_skip_if(cached == 0);
 
+	/* Keep the SEC flush from purging implicitly. */
+	hpa_shard_set_deferral_allowed(tsd_tsdn(tsd_fetch()), shard, true);
 	purge("0");
 	expect_zu_eq(sec_bytes(shard), cached,
 	    "arena.0.purge should not flush a shared shard");
 	purge(STRINGIFY(MALLCTL_ARENAS_ALL));
 	expect_zu_eq(sec_bytes(shard), 0,
 	    "purging all arenas should flush the sets' shards");
+	expect_zu_eq(shard_ndirty(shard), 0,
+	    "purging all arenas should also purge eligible HPA pages");
+	hpa_shard_set_deferral_allowed(tsd_tsdn(tsd_fetch()), shard, false);
 }
 TEST_END
 

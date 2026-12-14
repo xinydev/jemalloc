@@ -277,8 +277,9 @@ hpa_shard_sets_time_until_deferred_work(tsdn_t *tsdn, hpa_shard_sets_t *sets) {
 }
 
 void
-hpa_shard_sets_flush(tsdn_t *tsdn, hpa_shard_sets_t *sets) {
+hpa_shard_sets_purge(tsdn_t *tsdn, hpa_shard_sets_t *sets) {
 	hpa_shard_sets_for_each_shard(tsdn, sets, hpa_shard_flush);
+	hpa_shard_sets_for_each_shard(tsdn, sets, hpa_shard_purge);
 }
 
 size_t

@@ -100,10 +100,10 @@ flush_and_destroy(unsigned ind) {
 	expect_zu_eq(
 	    flushed.dirty, cached.dirty, "Flush must preserve dirty pages");
 	expect_same_resident(cached, flushed);
+	/* An explicit purge must work without a background maintenance pass. */
 	do_purge(ind);
-	hpa_shard_do_deferred_work(tsdn, &shard->hpa);
 	stats_snapshot_t purged = snapshot(ind);
-	expect_zu_eq(purged.dirty, 0, "Maintenance must purge dirty pages");
+	expect_zu_eq(purged.dirty, 0, "arena.<i>.purge left dirty pages");
 	if (config_stats) {
 		expect_zu_eq(purged.resident + flushed.dirty, flushed.resident,
 		    "Actual purge must remove resident pages");

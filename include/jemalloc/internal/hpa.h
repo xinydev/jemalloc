@@ -237,6 +237,8 @@ void hpa_shard_disable(tsdn_t *tsdn, hpa_shard_t *shard);
 void hpa_shard_destroy(tsdn_t *tsdn, hpa_shard_t *shard);
 /* Flush caches that shard may be using */
 void hpa_shard_flush(tsdn_t *tsdn, hpa_shard_t *shard);
+/* Purge eligible pages after flushing the SEC. */
+void hpa_shard_purge(tsdn_t *tsdn, hpa_shard_t *shard);
 
 void hpa_shard_set_deferral_allowed(
     tsdn_t *tsdn, hpa_shard_t *shard, bool deferral_allowed);

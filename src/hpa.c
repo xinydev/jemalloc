@@ -490,7 +490,7 @@ hpa_purge_finish_hp(
 
 /* Returns number of huge pages purged. */
 static inline size_t
-hpa_purge(tsdn_t *tsdn, hpa_shard_t *shard, size_t max_hp) {
+hpa_purge(tsdn_t *tsdn, hpa_shard_t *shard, size_t max_hp, bool all) {
 	malloc_mutex_assert_owner(tsdn, &shard->mtx);
 	assert(max_hp > 0);
 
@@ -510,8 +510,8 @@ hpa_purge(tsdn_t *tsdn, hpa_shard_t *shard, size_t max_hp) {
 	while (1) {
 		hpa_batch_pass_start(&batch);
 		assert(hpa_batch_empty(&batch));
-		while (
-		    !hpa_batch_full(&batch) && hpa_should_purge(tsdn, shard)) {
+		while (!hpa_batch_full(&batch)
+		    && (all || hpa_should_purge(tsdn, shard))) {
 			size_t ndirty = hpa_purge_start_hp(&batch, shard);
 			if (ndirty == 0) {
 				break;
@@ -696,7 +696,7 @@ hpa_shard_maybe_do_deferred_work(
 	 */
 	if (hpa_min_purge_interval_passed(tsdn, shard)) {
 		malloc_mutex_assert_owner(tsdn, &shard->mtx);
-		nops += hpa_purge(tsdn, shard, max_ops);
+		nops += hpa_purge(tsdn, shard, max_ops, /* all */ false);
 		malloc_mutex_assert_owner(tsdn, &shard->mtx);
 	}
 
@@ -1286,6 +1286,21 @@ hpa_shard_disable(tsdn_t *tsdn, hpa_shard_t *shard) {
 void
 hpa_shard_flush(tsdn_t *tsdn, hpa_shard_t *shard) {
 	hpa_sec_flush_impl(tsdn, shard);
+}
+
+void
+hpa_shard_purge(tsdn_t *tsdn, hpa_shard_t *shard) {
+	malloc_mutex_lock(tsdn, &shard->mtx);
+	/*
+	 * An explicit purge ignores the normal time and dirty page budgets
+	 * but still respects pageslab eligibility. Bound work by the number
+	 * of pageslabs at entry, since each batch drops the lock.
+	 */
+	if (psset_pick_purge(&shard->psset) != NULL) {
+		hpa_purge(tsdn, shard, psset_npageslabs(&shard->psset),
+		    /* all */ true);
+	}
+	malloc_mutex_unlock(tsdn, &shard->mtx);
 }
 
 static void

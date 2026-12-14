@@ -144,6 +144,14 @@ pa_shard_flush(tsdn_t *tsdn, pa_shard_t *shard, bool all) {
 	}
 }
 
+void
+pa_shard_purge(tsdn_t *tsdn, pa_shard_t *shard) {
+	pa_shard_flush(tsdn, shard, /* all */ true);
+	if (shard->ever_used_hpa) {
+		hpa_shard_purge(tsdn, &shard->hpa);
+	}
+}
+
 /*
  * ATOMIC_ACQUIRE: pairs with the ATOMIC_RELEASE stores that turn use_hpa on,
  * so that seeing it on also shows the HPA state they published.
