@@ -586,6 +586,39 @@ set_background_thread_enabled(bool enabled) {
 }
 #endif
 
+TEST_BEGIN(test_fork_during_purge) {
+#ifndef _WIN32
+	test_skip_if(get_background_thread_enabled());
+
+	unsigned ind;
+	create_arena(&ind);
+	tsdn_t *tsdn = tsd_tsdn(tsd_fetch());
+	pac_t  *pac = &arena_get(tsdn, ind, false)->pa_shard.pac;
+	/*
+	 * Model purgers that dropped their decay mutexes while returning
+	 * pages to the OS.  Only the parent will finish those passes.
+	 */
+	pac->decay_dirty.purging = true;
+	pac->decay_muzzy.purging = true;
+	pid_t pid = fork();
+	if (pid == 0) {
+		_exit(pac->decay_dirty.purging || pac->decay_muzzy.purging);
+	}
+	expect_true(pac->decay_dirty.purging && pac->decay_muzzy.purging,
+	    "Parent must keep its active purgers");
+	pac->decay_dirty.purging = false;
+	pac->decay_muzzy.purging = false;
+	if (pid < 0) {
+		test_fail("Unexpected fork() failure");
+	} else {
+		wait_for_child_exit(pid);
+	}
+#else
+	test_skip("fork(2) is irrelevant to Windows");
+#endif
+}
+TEST_END
+
 TEST_BEGIN(test_fork_background_thread) {
 #ifndef _WIN32
 	test_skip_if(!have_background_thread);
@@ -661,5 +694,6 @@ main(void) {
 	return test_no_reentrancy(test_fork, test_fork_child_usability,
 	    test_fork_multithreaded, test_fork_postfork_descriptor_relink,
 	    test_fork_postfork_descriptor_relink_multithreaded,
-	    test_fork_postfork_double_fork, test_fork_background_thread);
+	    test_fork_postfork_double_fork, test_fork_during_purge,
+	    test_fork_background_thread);
 }

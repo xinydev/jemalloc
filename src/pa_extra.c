@@ -72,6 +72,13 @@ pa_shard_postfork_child(tsdn_t *tsdn, pa_shard_t *shard) {
 	ecache_postfork_child(tsdn, &shard->pac.ecache_pinned);
 	malloc_mutex_postfork_child(tsdn, &shard->pac.grow_mtx);
 	sec_postfork_child(tsdn, &shard->pac.sec);
+	/*
+	 * pac_decay_to_limit drops the mutex while purging.  A purger in
+	 * another thread will never clear its flag in the child, which
+	 * would prevent all future purges of this cache.
+	 */
+	shard->pac.decay_dirty.purging = false;
+	shard->pac.decay_muzzy.purging = false;
 	malloc_mutex_postfork_child(tsdn, &shard->pac.decay_dirty.mtx);
 	malloc_mutex_postfork_child(tsdn, &shard->pac.decay_muzzy.mtx);
 	if (shard->ever_used_hpa) {
