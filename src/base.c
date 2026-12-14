@@ -727,7 +727,9 @@ b0_alloc_tcache_stack(tsdn_t *tsdn, size_t stack_size) {
 	void  *addr = base_alloc_impl(
             tsdn, base, alloc_size, alignment, &esn, NULL);
 	if (addr == NULL) {
+		malloc_mutex_lock(tsdn, &base->mtx);
 		edata_avail_insert(&base->edata_avail, edata);
+		malloc_mutex_unlock(tsdn, &base->mtx);
 		return NULL;
 	}
 
