@@ -398,9 +398,10 @@ base_block_alloc(tsdn_t *tsdn, base_t *base, ehooks_t *ehooks, unsigned ind,
 	 */
 	size_t min_block_size = base_block_size_ceil(
 	    sz_psz2u(header_size + gap_size + usize));
-	pszind_t pind_next = (*pind_last + 1 < sz_psz2ind(SC_LARGE_MAXCLASS))
-	    ? *pind_last + 1
-	    : *pind_last;
+	pszind_t prev = *pind_last;
+	pszind_t pind_next = (prev + 1 < sz_psz2ind(SC_LARGE_MAXCLASS))
+	    ? prev + 1
+	    : prev;
 	size_t next_block_size = base_block_size_ceil(sz_pind2sz(pind_next));
 	size_t max_block_size = base_block_size_ceil(BASE_BLOCK_GROWTH_MAX);
 	next_block_size = (next_block_size < max_block_size)
@@ -409,31 +410,42 @@ base_block_alloc(tsdn_t *tsdn, base_t *base, ehooks_t *ehooks, unsigned ind,
 	size_t   block_size = (min_block_size > next_block_size)
 	      ? min_block_size
 	      : next_block_size;
+	/* Existing bases must release the mutex for extent hooks. */
+	if (base != NULL) {
+		malloc_mutex_unlock(tsdn, &base->mtx);
+	}
 	base_block_t *block = (base_block_t *)base_map(
 	    tsdn, ehooks, ind, block_size);
+	if (block != NULL && metadata_thp_madvise()) {
+		assert(((uintptr_t)block & HUGEPAGE_MASK) == 0
+		    && (block_size & HUGEPAGE_MASK) == 0);
+		if (opt_metadata_thp == metadata_thp_always) {
+			pages_huge(block, block_size);
+		}
+	}
+	if (base != NULL) {
+		malloc_mutex_lock(tsdn, &base->mtx);
+	}
 	if (block == NULL) {
 		return NULL;
 	}
 
-	if (metadata_thp_madvise()) {
-		void *addr = (void *)block;
-		assert(((uintptr_t)addr & HUGEPAGE_MASK) == 0
-		    && (block_size & HUGEPAGE_MASK) == 0);
-		if (opt_metadata_thp == metadata_thp_always) {
-			pages_huge(addr, block_size);
-		} else if (opt_metadata_thp == metadata_thp_auto
-		    && base != NULL) {
-			/* base != NULL indicates this is not a new base. */
-			malloc_mutex_lock(tsdn, &base->mtx);
-			base_auto_thp_switch(tsdn, base);
-			if (base->auto_thp_switched) {
-				pages_huge(addr, block_size);
-			}
-			malloc_mutex_unlock(tsdn, &base->mtx);
+	if (base != NULL && metadata_thp_madvise()
+	    && opt_metadata_thp == metadata_thp_auto) {
+		base_auto_thp_switch(tsdn, base);
+		if (base->auto_thp_switched) {
+			pages_huge(block, block_size);
 		}
 	}
 
-	*pind_last = sz_psz2ind(block_size);
+	/*
+	 * Preserve a concurrent growth step.  In the absence of one, let
+	 * the growth cap take effect after an oversized allocation as usual.
+	 */
+	pszind_t pind = sz_psz2ind(block_size);
+	if (*pind_last == prev || *pind_last < pind) {
+		*pind_last = pind;
+	}
 	block->size = block_size;
 	block->next = NULL;
 	assert(block_size >= header_size);
@@ -451,15 +463,9 @@ base_extent_alloc(tsdn_t *tsdn, base_t *base, size_t size, size_t alignment) {
 	malloc_mutex_assert_owner(tsdn, &base->mtx);
 
 	ehooks_t *ehooks = base_ehooks_get_for_metadata(base);
-	/*
-	 * Drop mutex during base_block_alloc(), because an extent hook will be
-	 * called.
-	 */
-	malloc_mutex_unlock(tsdn, &base->mtx);
 	base_block_t *block = base_block_alloc(tsdn, base, ehooks,
 	    base_ind_get(base), &base->pind_last, &base->extent_sn_next, size,
 	    alignment);
-	malloc_mutex_lock(tsdn, &base->mtx);
 	if (block == NULL) {
 		return NULL;
 	}

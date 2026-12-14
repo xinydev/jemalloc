@@ -347,6 +347,58 @@ base_blocks_check(base_t *base, size_t alignment) {
 	}
 }
 
+static base_t *growing_base;
+
+static void *
+grow_base_thread(void *arg) {
+	base_t *base = (base_t *)arg;
+	size_t  size = 4 * base->blocks->size;
+	expect_ptr_not_null(
+	    base_alloc(tsd_tsdn(tsd_fetch()), base, size, QUANTUM),
+	    "Larger allocation failed");
+	return NULL;
+}
+
+static void *
+grow_base_hook(extent_hooks_t *extent_hooks, void *new_addr, size_t size,
+    size_t alignment, bool *zero, bool *commit, unsigned arena_ind) {
+	(void)extent_hooks;
+	if (growing_base != NULL) {
+		/* Complete a larger grow before this mapping returns. */
+		base_t *base = growing_base;
+		growing_base = NULL;
+		thd_t thread;
+		thd_create(&thread, grow_base_thread, base);
+		thd_join(thread, NULL);
+	}
+	return default_hooks->alloc(
+	    default_hooks, new_addr, size, alignment, zero, commit, arena_ind);
+}
+
+TEST_BEGIN(test_base_overlapping_growth) {
+	extent_hooks_prep();
+	extent_hooks_t grow_hooks = *default_hooks;
+	grow_hooks.alloc = grow_base_hook;
+	tsdn_t *tsdn = tsd_tsdn(tsd_fetch());
+	base_t *base = base_new(tsdn, 1, &grow_hooks, true);
+	assert_ptr_not_null(base, "Unexpected base_new() failure");
+
+	growing_base = base;
+	assert_ptr_not_null(base_alloc(tsdn, base, base->blocks->size, QUANTUM),
+	    "Smaller allocation failed");
+	base_block_t *small = base->blocks;
+	base_block_t *large = small->next;
+	assert_ptr_not_null(large, "Missing second block");
+	expect_zu_gt(large->size, small->size, "Expected overlapping grows");
+	expect_u_eq(base->pind_last, sz_psz2ind(large->size),
+	    "Late completion must not undo a larger growth step");
+	expect_zu_ne(edata_sn_get(&small->edata), edata_sn_get(&large->edata),
+	    "Blocks should have distinct serial numbers");
+	base_blocks_check(base, base_block_min_align());
+	base_delete(tsdn, base);
+}
+TEST_END
+
 static bool arena_create_alloc_called;
 
 static void *
@@ -452,8 +504,9 @@ TEST_END
 
 int
 main(void) {
-	return test(test_base_block_size, test_base_hooks_default,
-	    test_base_hooks_null, test_base_hooks_not_null,
+	return test(test_base_overlapping_growth, test_base_block_size,
+	    test_base_hooks_default, test_base_hooks_null,
+	    test_base_hooks_not_null,
 	    test_base_ehooks_get_for_metadata_default_hook,
 	    test_base_ehooks_get_for_metadata_custom_hook,
 	    test_base_stats_concurrent);
