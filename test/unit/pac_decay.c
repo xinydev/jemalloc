@@ -403,6 +403,34 @@ TEST_BEGIN(test_decay_now) {
 }
 TEST_END
 
+TEST_BEGIN(test_reset_immediate_decay) {
+	test_skip_if(!config_stats || opt_prof || opt_hpa);
+	test_skip_if(is_background_thread_enabled());
+
+	unsigned arena_ind = do_arena_create(0, 0);
+	int      flags = MALLOCX_ARENA(arena_ind) | MALLOCX_TCACHE_NONE;
+	/* Leave both full slabs and a current slab for reset. */
+	unsigned nregs = bin_infos[sz_size2index(PAGE)].nregs;
+	for (unsigned i = 0; i < 4 * nregs + 1; i++) {
+		do_mallocx(PAGE, flags);
+	}
+
+	uint64_t before = get_arena_dirty_npurge(arena_ind);
+	size_t   mib[3];
+	size_t   miblen = 3;
+	expect_d_eq(mallctlnametomib("arena.0.reset", mib, &miblen), 0,
+	    "Unexpected mallctlnametomib() failure");
+	mib[1] = arena_ind;
+	expect_d_eq(mallctlbymib(mib, miblen, NULL, NULL, NULL, 0), 0,
+	    "Unexpected arena reset failure");
+	expect_zu_eq(get_arena_pdirty(arena_ind), 0,
+	    "Reset must finish immediate decay before returning");
+	expect_u64_le(get_arena_dirty_npurge(arena_ind) - before, 1,
+	    "Reset should not purge each slab separately");
+	do_arena_destroy(arena_ind);
+}
+TEST_END
+
 TEST_BEGIN(test_decay_never) {
 	test_skip_if(is_background_thread_enabled() || !config_stats);
 	test_skip_if(opt_hpa);
@@ -470,6 +498,6 @@ TEST_END
 int
 main(void) {
 	return test(test_decay_ticks, test_decay_ticker,
-	    test_decay_nonmonotonic, test_decay_now, test_decay_never,
-	    test_pac_time_until_deferred_work);
+	    test_decay_nonmonotonic, test_decay_now, test_reset_immediate_decay,
+	    test_decay_never, test_pac_time_until_deferred_work);
 }

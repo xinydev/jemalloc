@@ -432,18 +432,24 @@ arena_extent_ralloc_large_expand(
 	}
 }
 
-static void
-arena_slab_dalloc(tsdn_t *tsdn, arena_t *arena, edata_t *slab) {
+static bool
+arena_slab_dalloc_deferred(tsdn_t *tsdn, arena_t *arena, edata_t *slab) {
 	bool deferred_work_generated = false;
 	pa_dalloc(tsdn, &arena->pa_shard, slab, &deferred_work_generated);
-	if (deferred_work_generated) {
+	return deferred_work_generated;
+}
+
+static void
+arena_slab_dalloc(tsdn_t *tsdn, arena_t *arena, edata_t *slab) {
+	if (arena_slab_dalloc_deferred(tsdn, arena, slab)) {
 		pa_shard_handle_deferred_work(tsdn, &arena->pa_shard);
 	}
 }
 
-static void
+static bool
 arena_bin_reset(tsd_t *tsd, arena_t *arena, bin_t *bin) {
 	edata_t *slab;
+	bool     deferred = false;
 
 	malloc_mutex_lock(tsd_tsdn(tsd), &bin->lock);
 
@@ -451,19 +457,22 @@ arena_bin_reset(tsd_t *tsd, arena_t *arena, bin_t *bin) {
 		slab = bin->slabcur;
 		bin->slabcur = NULL;
 		malloc_mutex_unlock(tsd_tsdn(tsd), &bin->lock);
-		arena_slab_dalloc(tsd_tsdn(tsd), arena, slab);
+		deferred |= arena_slab_dalloc_deferred(
+		    tsd_tsdn(tsd), arena, slab);
 		malloc_mutex_lock(tsd_tsdn(tsd), &bin->lock);
 	}
 	while ((slab = edata_heap_remove_first(&bin->slabs_nonfull)) != NULL) {
 		malloc_mutex_unlock(tsd_tsdn(tsd), &bin->lock);
-		arena_slab_dalloc(tsd_tsdn(tsd), arena, slab);
+		deferred |= arena_slab_dalloc_deferred(
+		    tsd_tsdn(tsd), arena, slab);
 		malloc_mutex_lock(tsd_tsdn(tsd), &bin->lock);
 	}
 	for (slab = edata_list_active_first(&bin->slabs_full); slab != NULL;
 	    slab = edata_list_active_first(&bin->slabs_full)) {
 		bin_slabs_full_remove(false, bin, slab);
 		malloc_mutex_unlock(tsd_tsdn(tsd), &bin->lock);
-		arena_slab_dalloc(tsd_tsdn(tsd), arena, slab);
+		deferred |= arena_slab_dalloc_deferred(
+		    tsd_tsdn(tsd), arena, slab);
 		malloc_mutex_lock(tsd_tsdn(tsd), &bin->lock);
 	}
 	if (config_stats) {
@@ -472,6 +481,7 @@ arena_bin_reset(tsd_t *tsd, arena_t *arena, bin_t *bin) {
 		bin->stats.nonfull_slabs = 0;
 	}
 	malloc_mutex_unlock(tsd_tsdn(tsd), &bin->lock);
+	return deferred;
 }
 
 void
@@ -579,11 +589,19 @@ arena_reset(tsd_t *tsd, arena_t *arena) {
 	}
 	malloc_mutex_unlock(tsd_tsdn(tsd), &arena->large_mtx);
 
-	/* Bins. */
+	/*
+	 * All slabs belong to this arena.  Handle deferred work once, so
+	 * immediate decay can coalesce adjacent slabs before purging them.
+	 */
+	bool deferred = false;
 	for (unsigned i = 0; i < SC_NBINS; i++) {
 		for (unsigned j = 0; j < bin_infos[i].n_shards; j++) {
-			arena_bin_reset(tsd, arena, arena_get_bin(arena, i, j));
+			deferred |= arena_bin_reset(
+			    tsd, arena, arena_get_bin(arena, i, j));
 		}
+	}
+	if (deferred) {
+		pa_shard_handle_deferred_work(tsd_tsdn(tsd), &arena->pa_shard);
 	}
 	pa_shard_reset(tsd_tsdn(tsd), &arena->pa_shard);
 }
