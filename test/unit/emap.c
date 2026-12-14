@@ -106,10 +106,10 @@ TEST_BEGIN(test_emap_remap_updates_szind) {
 }
 TEST_END
 
-TEST_BEGIN(test_emap_split_then_merge) {
+static void
+test_emap_split_at(uintptr_t split_base) {
 	emap_test_data_t *data = emap_test_data_create();
 
-	uintptr_t split_base = EMAP_TEST_ADDR_BASE + 2 * HUGEPAGE;
 	edata_t *lead = test_edata_alloc(split_base, 4 * PAGE,
 	    /* slab */ false, SC_NSIZES, 3, extent_state_active,
 	    EXTENT_PAI_PAC, EXTENT_NOT_HEAD);
@@ -155,6 +155,17 @@ TEST_BEGIN(test_emap_split_then_merge) {
 	dallocx(lead, 0);
 	dallocx(trail, 0);
 	emap_test_data_destroy(data);
+}
+
+TEST_BEGIN(test_emap_split_then_merge) {
+	test_emap_split_at(EMAP_TEST_ADDR_BASE + 2 * HUGEPAGE);
+#if RTREE_HEIGHT > 1
+	/* Cross a leaf in the lead, at the split, and in the trail. */
+	uintptr_t boundary = ZU(1) << rtree_leaf_maskbits();
+	test_emap_split_at(boundary - PAGE);
+	test_emap_split_at(boundary - 2 * PAGE);
+	test_emap_split_at(boundary - 3 * PAGE);
+#endif
 }
 TEST_END
 

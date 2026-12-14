@@ -316,30 +316,48 @@ emap_remap(
 	}
 }
 
+JEMALLOC_ALWAYS_INLINE bool
+emap_prepare_impl(tsdn_t *tsdn, emap_t *emap, emap_prepare_t *prepare,
+    edata_t *lead, size_t size_a, edata_t *trail, bool split) {
+	EMAP_DECLARE_RTREE_CTX;
+	uintptr_t base = (uintptr_t)edata_base_get(lead);
+	uintptr_t mid = (uintptr_t)edata_base_get(trail);
+	uintptr_t last = (uintptr_t)edata_last_get(trail);
+	assert(mid == base + size_a);
+
+	/* Only a split may need to initialize missing leaves. */
+	prepare->lead_elm_a = rtree_leaf_elm_lookup(tsdn, &emap->rtree,
+	    rtree_ctx, base, /* dependent */ !split, /* init_missing */ split);
+	if (split && prepare->lead_elm_a == NULL) {
+		return true;
+	}
+	assert(prepare->lead_elm_a != NULL);
+
+	/* In a single leaf all four boundaries are at known page offsets. */
+	if (likely(rtree_leafkey(base) == rtree_leafkey(last))) {
+		prepare->trail_elm_a = prepare->lead_elm_a
+		    + (size_a >> LG_PAGE);
+		prepare->lead_elm_b = prepare->trail_elm_a - 1;
+		prepare->trail_elm_b = prepare->lead_elm_a
+		    + ((last - base) >> LG_PAGE);
+		return false;
+	}
+
+	prepare->lead_elm_b = rtree_leaf_elm_lookup(
+	    tsdn, &emap->rtree, rtree_ctx, mid - PAGE, !split, split);
+	prepare->trail_elm_a = rtree_leaf_elm_lookup(
+	    tsdn, &emap->rtree, rtree_ctx, mid, !split, split);
+	prepare->trail_elm_b = rtree_leaf_elm_lookup(
+	    tsdn, &emap->rtree, rtree_ctx, last, !split, split);
+	return prepare->lead_elm_b == NULL || prepare->trail_elm_a == NULL
+	    || prepare->trail_elm_b == NULL;
+}
+
 bool
 emap_split_prepare(tsdn_t *tsdn, emap_t *emap, emap_prepare_t *prepare,
     edata_t *edata, size_t size_a, edata_t *trail, size_t size_b) {
-	EMAP_DECLARE_RTREE_CTX;
-
-	/*
-	 * We use incorrect constants for things like arena ind, zero, ranged,
-	 * and commit state, and head status.  This is a fake edata_t, used to
-	 * facilitate a lookup.
-	 */
-	edata_t lead = {0};
-	edata_init(&lead, 0U, edata_addr_get(edata), size_a, false, 0, 0,
-	    extent_state_active, false, false, EXTENT_PAI_PAC, EXTENT_NOT_HEAD);
-
-	emap_rtree_leaf_elms_lookup(tsdn, emap, rtree_ctx, &lead, false, true,
-	    &prepare->lead_elm_a, &prepare->lead_elm_b);
-	emap_rtree_leaf_elms_lookup(tsdn, emap, rtree_ctx, trail, false, true,
-	    &prepare->trail_elm_a, &prepare->trail_elm_b);
-
-	if (prepare->lead_elm_a == NULL || prepare->lead_elm_b == NULL
-	    || prepare->trail_elm_a == NULL || prepare->trail_elm_b == NULL) {
-		return true;
-	}
-	return false;
+	return emap_prepare_impl(tsdn, emap, prepare, edata, size_a, trail,
+	    /* split */ true);
 }
 
 void
@@ -362,11 +380,9 @@ emap_split_commit(tsdn_t *tsdn, emap_t *emap, emap_prepare_t *prepare,
 void
 emap_merge_prepare(tsdn_t *tsdn, emap_t *emap, emap_prepare_t *prepare,
     edata_t *lead, edata_t *trail) {
-	EMAP_DECLARE_RTREE_CTX;
-	emap_rtree_leaf_elms_lookup(tsdn, emap, rtree_ctx, lead, true, false,
-	    &prepare->lead_elm_a, &prepare->lead_elm_b);
-	emap_rtree_leaf_elms_lookup(tsdn, emap, rtree_ctx, trail, true, false,
-	    &prepare->trail_elm_a, &prepare->trail_elm_b);
+	UNUSED bool err = emap_prepare_impl(tsdn, emap, prepare, lead,
+	    edata_size_get(lead), trail, /* split */ false);
+	assert(!err);
 }
 
 void
