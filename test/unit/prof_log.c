@@ -4,7 +4,6 @@
 extern size_t prof_log_bt_count(void);
 extern size_t prof_log_alloc_count(void);
 extern size_t prof_log_thr_count(void);
-extern bool   prof_log_is_logging(void);
 extern bool   prof_log_rep_check(void);
 extern void   prof_log_dummy_set(bool new_value);
 
@@ -43,6 +42,14 @@ TEST_BEGIN(test_prof_log_many_logs) {
 	int i;
 
 	test_skip_if(!config_prof);
+
+	if (config_stats) {
+		expect_false(prof_log_is_logging(), "Logging should be off");
+		uint64_t before = log_mtx.prof_data.n_lock_ops;
+		f();
+		expect_u64_eq(log_mtx.prof_data.n_lock_ops, before,
+		    "Sampled frees should skip the inactive log mutex");
+	}
 
 	for (i = 0; i < N_PARAM; i++) {
 		expect_b_eq(prof_log_is_logging(), false,

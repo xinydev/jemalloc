@@ -29,7 +29,18 @@ enum prof_logging_state_e {
  * - started: log_start called, log_stop not called yet. Allocations are logged.
  * - dumping: log_stop called but not finished; samples are not logged anymore.
  */
-static prof_logging_state_t prof_logging_state = prof_logging_state_stopped;
+static atomic_u_t prof_logging_state = ATOMIC_INIT(prof_logging_state_stopped);
+
+static inline prof_logging_state_t
+prof_log_state_get(void) {
+	return (prof_logging_state_t)atomic_load_u(
+	    &prof_logging_state, ATOMIC_RELAXED);
+}
+
+static inline void
+prof_log_state_set(prof_logging_state_t state) {
+	atomic_store_u(&prof_logging_state, (unsigned)state, ATOMIC_RELAXED);
+}
 
 /* Used in unit tests. */
 static bool prof_log_dummy = false;
@@ -126,7 +137,7 @@ static bool prof_bt_node_keycomp(const void *k1, const void *k2);
 
 static size_t
 prof_log_bt_index(tsd_t *tsd, prof_bt_t *bt) {
-	assert(prof_logging_state == prof_logging_state_started);
+	assert(prof_log_state_get() == prof_logging_state_started);
 	malloc_mutex_assert_owner(tsd_tsdn(tsd), &log_mtx);
 
 	prof_bt_node_t dummy_node;
@@ -172,7 +183,7 @@ prof_log_bt_index(tsd_t *tsd, prof_bt_t *bt) {
 
 static size_t
 prof_log_thr_index(tsd_t *tsd, uint64_t thr_uid, const char *name) {
-	assert(prof_logging_state == prof_logging_state_started);
+	assert(prof_log_state_get() == prof_logging_state_started);
 	malloc_mutex_assert_owner(tsd_tsdn(tsd), &log_mtx);
 
 	prof_thr_node_t dummy_node;
@@ -210,6 +221,12 @@ prof_log_thr_index(tsd_t *tsd, uint64_t thr_uid, const char *name) {
 	}
 }
 
+bool
+prof_log_is_logging(void) {
+	cassert(config_prof);
+	return prof_log_state_get() == prof_logging_state_started;
+}
+
 JEMALLOC_COLD
 void
 prof_try_log(tsd_t *tsd, size_t usize, prof_info_t *prof_info) {
@@ -229,7 +246,7 @@ prof_try_log(tsd_t *tsd, size_t usize, prof_info_t *prof_info) {
 
 	malloc_mutex_lock(tsd_tsdn(tsd), &log_mtx);
 
-	if (prof_logging_state != prof_logging_state_started) {
+	if (!prof_log_is_logging()) {
 		goto label_done;
 	}
 
@@ -365,16 +382,9 @@ prof_log_thr_count(void) {
 
 /* Used in unit tests. */
 bool
-prof_log_is_logging(void) {
-	cassert(config_prof);
-	return prof_logging_state == prof_logging_state_started;
-}
-
-/* Used in unit tests. */
-bool
 prof_log_rep_check(void) {
 	cassert(config_prof);
-	if (prof_logging_state == prof_logging_state_stopped
+	if (prof_log_state_get() == prof_logging_state_stopped
 	    && log_tables_initialized) {
 		return true;
 	}
@@ -393,7 +403,7 @@ prof_log_rep_check(void) {
 	size_t thr_count = prof_log_thr_count();
 	size_t alloc_count = prof_log_alloc_count();
 
-	if (prof_logging_state == prof_logging_state_stopped) {
+	if (prof_log_state_get() == prof_logging_state_stopped) {
 		if (bt_count != 0 || thr_count != 0 || alloc_count != 0) {
 			return true;
 		}
@@ -465,22 +475,21 @@ prof_log_start(tsdn_t *tsdn, const char *filename) {
 		}
 	}
 
-	if (prof_logging_state != prof_logging_state_stopped) {
+	if (prof_log_state_get() != prof_logging_state_stopped) {
 		ret = true;
 	} else if (filename == NULL) {
 		/* Make default name. */
 		prof_get_default_filename(tsdn, log_filename, log_seq);
 		log_seq++;
-		prof_logging_state = prof_logging_state_started;
 	} else if (strlen(filename) >= PROF_DUMP_FILENAME_LEN) {
 		ret = true;
 	} else {
 		strcpy(log_filename, filename);
-		prof_logging_state = prof_logging_state_started;
 	}
 
 	if (!ret) {
 		nstime_prof_init_update(&log_start_timestamp);
+		prof_log_state_set(prof_logging_state_started);
 	}
 label_done:
 	malloc_mutex_unlock(tsdn, &log_mtx);
@@ -638,7 +647,7 @@ prof_log_stop(tsdn_t *tsdn) {
 	tsd_t *tsd = tsdn_tsd(tsdn);
 	malloc_mutex_lock(tsdn, &log_mtx);
 
-	if (prof_logging_state != prof_logging_state_started) {
+	if (!prof_log_is_logging()) {
 		malloc_mutex_unlock(tsdn, &log_mtx);
 		return true;
 	}
@@ -648,7 +657,7 @@ prof_log_stop(tsdn_t *tsdn) {
 	 * Since other threads won't be able to start/stop/log when the state is
 	 * dumping, we don't have to hold the lock during the whole method.
 	 */
-	prof_logging_state = prof_logging_state_dumping;
+	prof_log_state_set(prof_logging_state_dumping);
 	malloc_mutex_unlock(tsdn, &log_mtx);
 
 	emitter_t emitter;
@@ -707,7 +716,7 @@ prof_log_stop(tsdn_t *tsdn) {
 	log_alloc_last = NULL;
 
 	malloc_mutex_lock(tsdn, &log_mtx);
-	prof_logging_state = prof_logging_state_stopped;
+	prof_log_state_set(prof_logging_state_stopped);
 	malloc_mutex_unlock(tsdn, &log_mtx);
 
 	if (prof_log_dummy) {

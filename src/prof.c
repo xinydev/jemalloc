@@ -274,7 +274,13 @@ prof_free_sampled_object(
 	tctx->cnts.curbytes -= usize;
 	tctx->cnts.curbytes_unbiased -= prof_info->unbiased_size;
 
-	prof_try_log(tsd, usize, prof_info);
+	/*
+	 * Most sampled frees run with logging off.  Only use the unlocked
+	 * read to skip work.  prof_try_log rechecks under log_mtx.
+	 */
+	if (unlikely(prof_log_is_logging())) {
+		prof_try_log(tsd, usize, prof_info);
+	}
 
 	prof_tctx_try_destroy(tsd, tctx);
 

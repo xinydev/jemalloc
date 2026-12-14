@@ -6,6 +6,7 @@
 
 extern malloc_mutex_t log_mtx;
 
+bool prof_log_is_logging(void);
 void prof_try_log(tsd_t *tsd, size_t usize, prof_info_t *prof_info);
 bool prof_log_init(tsd_t *tsdn);
 
