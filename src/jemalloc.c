@@ -2070,6 +2070,10 @@ label_not_resized:
 	return usize;
 }
 
+/*
+ * Usable size queries only read the thread's rtree cache.  A nominal
+ * thread can use it even when e.g. its tcache has been disabled.
+ */
 JEMALLOC_ALWAYS_INLINE bool
 isalloc_fast(tsd_t *tsd, const void *ptr, size_t *usize) {
 	rtree_ctx_t *rtree_ctx = tsd_rtree_ctxp_get_unsafe(tsd);
@@ -2116,7 +2120,7 @@ JEMALLOC_ATTR(pure) je_sallocx(const void *ptr, int flags) {
 	}
 
 	tsd_t *tsd = tsd_get(false);
-	if (likely(tsd != NULL && tsd_fast(tsd))) {
+	if (likely(tsd != NULL && tsd_nominal(tsd))) {
 		size_t usize;
 		if (likely(isalloc_fast(tsd, ptr, &usize))) {
 			LOG("core.sallocx.exit", "result: %zu", usize);
@@ -2387,7 +2391,7 @@ je_malloc_usable_size_impl(JEMALLOC_USABLE_SIZE_CONST void *ptr) {
 	}
 
 	tsd_t *tsd = tsd_get(false);
-	if (likely(tsd != NULL && tsd_fast(tsd))) {
+	if (likely(tsd != NULL && tsd_nominal(tsd))) {
 		size_t usize;
 		if (likely(isalloc_fast(tsd, ptr, &usize))) {
 			return usize;
