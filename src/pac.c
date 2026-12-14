@@ -349,9 +349,20 @@ pac_expand(tsdn_t *tsdn, pac_t *pac, edata_t *edata, size_t old_size,
 		}
 		assert(edata_pinned_get(trail));
 	} else {
-		trail = ecache_alloc(tsdn, pac, ehooks, &pac->ecache_dirty,
-		    edata, expand_amount, PAGE, zero, /* guarded */ false);
-		if (trail == NULL) {
+		/*
+		 * A single neighbor must supply the whole expansion. Skip
+		 * caches with too few pages. Like the pinned cache check
+		 * in pac_alloc_real, this may miss a concurrent free.
+		 * Acquisition still checks the neighbor under lock.
+		 */
+		size_t npages = expand_amount >> LG_PAGE;
+		if (eset_npages_get(&pac->ecache_dirty.eset) >= npages) {
+			trail = ecache_alloc(tsdn, pac, ehooks,
+			    &pac->ecache_dirty, edata, expand_amount, PAGE,
+			    zero, /* guarded */ false);
+		}
+		if (trail == NULL
+		    && eset_npages_get(&pac->ecache_muzzy.eset) >= npages) {
 			trail = ecache_alloc(tsdn, pac, ehooks,
 			    &pac->ecache_muzzy, edata, expand_amount,
 			    PAGE, zero, /* guarded */ false);

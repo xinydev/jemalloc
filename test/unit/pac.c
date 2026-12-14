@@ -270,6 +270,36 @@ TEST_BEGIN(test_pac_batched_grow_caches_trailing_dirty) {
 }
 TEST_END
 
+TEST_BEGIN(test_pac_expand_cached_neighbor) {
+	test_skip_if(!maps_coalesce && !opt_retain);
+
+	pac_test_hooks_reset();
+	pac_test_data_t *data = pac_test_data_init(true, -1, -1);
+	pac_t           *pac = &data->shard.pac;
+	tsdn_t          *tsdn = tsdn_fetch();
+	size_t           size = 4 * PAGE;
+	edata_t         *e = pac_alloc_expect(data, size, false);
+	bool             deferred = false;
+
+	for (unsigned i = 0; i < 2; i++) {
+		expect_false(
+		    pac_shrink(tsdn, pac, e, size, size / 2, &deferred),
+		    "Could not split off a neighbor");
+		if (i == 1) {
+			pac_decay_all_locked(pac, extent_state_dirty, false);
+			expect_zu_eq(ecache_npages_get(&pac->ecache_muzzy),
+			    (size / 2) >> LG_PAGE, "Expected a muzzy neighbor");
+		}
+		expect_false(
+		    pac_expand(tsdn, pac, e, size / 2, size, false, &deferred),
+		    "Could not reuse the entire neighbor");
+		expect_zu_eq(edata_size_get(e), size, "Unexpected extent size");
+	}
+	pac_dalloc(tsdn, pac, e, &deferred);
+	pac_test_data_destroy(data);
+}
+TEST_END
+
 TEST_BEGIN(test_pac_deferred_work_signals) {
 	pac_test_hooks_reset();
 	pac_test_data_t *data = pac_test_data_init(
@@ -434,7 +464,7 @@ int
 main(void) {
 	return test_no_reentrancy(test_pac_dirty_muzzy_alloc_priority,
 	    test_pac_batched_grow_caches_trailing_dirty,
-	    test_pac_deferred_work_signals,
+	    test_pac_expand_cached_neighbor, test_pac_deferred_work_signals,
 	    test_pac_decay_dirty_to_muzzy_via_purge_lazy,
 	    test_pac_decay_retains_when_dalloc_fails,
 	    test_pac_non_pinned_dalloc_signals_deferred_work,
