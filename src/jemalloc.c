@@ -1527,12 +1527,47 @@ mallocx_zero_default(size_t num, size_t size) {
 	return ret;
 }
 
+/*
+ * Match the small allocation case of sz_sa2u.  After rounding, ordinary
+ * slab placement satisfies the alignment on both allocation and free.
+ */
+JEMALLOC_ALWAYS_INLINE bool
+mallocx_align_small(size_t size, int flags, size_t *rounded) {
+	/* Arena and tcache selectors are above the alignment bits. */
+	unsigned lg_align = (unsigned)(flags & ~MALLOCX_ZERO);
+	if (lg_align == 0 || lg_align > SC_LG_MAX_LOOKUP || size == 0
+	    || size > SC_LOOKUP_MAXCLASS || !malloc_initialized()) {
+		return false;
+	}
+	/* Skip rounding and size lookups if the thread cannot hit tcache. */
+	tsd_t *tsd = tsd_get(false);
+	if (tsd == NULL || !tsd_fast(tsd)) {
+		return false;
+	}
+	size_t alignment = ZU(1) << lg_align;
+	if (alignment > PAGE) {
+		return false;
+	}
+	*rounded = (size + alignment - 1) & ~(alignment - 1);
+	assert(*rounded <= SC_LOOKUP_MAXCLASS);
+	return true;
+}
+
 JEMALLOC_NOINLINE
 static void *
 mallocx_slow(size_t size, int flags) {
 	void          *ret;
 	static_opts_t  sopts;
 	dynamic_opts_t dopts;
+
+	size_t rounded, usize;
+	if (unlikely(mallocx_align_small(size, flags, &rounded))
+	    && imalloc_fastpath_core(rounded, &ret, &usize)) {
+		if (MALLOCX_ZERO_GET(flags)) {
+			memset(ret, 0, usize);
+		}
+		return ret;
+	}
 
 	mallocx_default_opts_init(&sopts, &dopts, &ret, size);
 	dopts.alignment = MALLOCX_ALIGN_GET(flags);
@@ -2181,6 +2216,12 @@ inallocx(tsdn_t *tsdn, size_t size, int flags, bool bump_empty_aligned_alloc) {
 
 JEMALLOC_NOINLINE void
 sdallocx_default(void *ptr, size_t size, int flags) {
+	size_t rounded;
+	if (unlikely(mallocx_align_small(size, flags, &rounded))
+	    && free_fastpath(ptr, rounded, true)) {
+		return;
+	}
+
 	int saved_errno = get_errno();
 	assert(ptr != NULL);
 	assert(malloc_initialized() || malloc_is_initializer());
