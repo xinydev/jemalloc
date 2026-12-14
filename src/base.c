@@ -301,6 +301,7 @@ base_edata_heap_insert(tsdn_t *tsdn, base_t *base, edata_t *edata) {
 	 * extent's size.
 	 */
 	szind_t index_floor = sz_size2index(bsize + 1) - 1;
+	fb_set(base->avail_bitmap, SC_NSIZES, index_floor);
 	edata_heap_insert(&base->avail[index_floor], edata);
 }
 
@@ -530,6 +531,7 @@ base_new(tsdn_t *tsdn, unsigned ind, const extent_hooks_t *extent_hooks,
 	base->extent_sn_next = extent_sn_next;
 	base->blocks = block;
 	base->auto_thp_switched = false;
+	fb_init(base->avail_bitmap, SC_NSIZES);
 	for (szind_t i = 0; i < SC_NSIZES; i++) {
 		edata_heap_new(&base->avail[i]);
 	}
@@ -596,16 +598,19 @@ base_alloc_impl(tsdn_t *tsdn, base_t *base, size_t size, size_t alignment,
 	size_t usize = ALIGNMENT_CEILING(size, alignment);
 	size_t asize = usize + alignment - QUANTUM;
 
-	edata_t *edata = NULL;
+	edata_t *edata;
+	szind_t  min_ind = sz_size2index(asize);
 	malloc_mutex_lock(tsdn, &base->mtx);
-	for (szind_t i = sz_size2index(asize); i < SC_NSIZES; i++) {
+	size_t i = min_ind < SC_NSIZES
+	    ? fb_ffs(base->avail_bitmap, SC_NSIZES, min_ind)
+	    : SC_NSIZES;
+	if (i < SC_NSIZES) {
 		edata = edata_heap_remove_first(&base->avail[i]);
-		if (edata != NULL) {
-			/* Use existing space. */
-			break;
+		assert(edata != NULL);
+		if (edata_heap_empty(&base->avail[i])) {
+			fb_unset(base->avail_bitmap, SC_NSIZES, i);
 		}
-	}
-	if (edata == NULL) {
+	} else {
 		/* Try to allocate more space. */
 		edata = base_extent_alloc(tsdn, base, usize, alignment);
 	}

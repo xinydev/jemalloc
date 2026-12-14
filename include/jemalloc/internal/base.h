@@ -4,6 +4,7 @@
 #include "jemalloc/internal/jemalloc_preamble.h"
 #include "jemalloc/internal/edata.h"
 #include "jemalloc/internal/ehooks.h"
+#include "jemalloc/internal/fb.h"
 #include "jemalloc/internal/mutex.h"
 
 enum metadata_thp_mode_e {
@@ -70,6 +71,7 @@ struct base_s {
 	base_block_t *blocks;
 
 	/* Heap of extents that track unused trailing space within blocks. */
+	fb_group_t   avail_bitmap[FB_NGROUPS(SC_NSIZES)];
 	edata_heap_t avail[SC_NSIZES];
 
 	/* Contains reusable base edata (used by tcache_stacks currently). */

@@ -317,6 +317,11 @@ TEST_END
 
 static void
 base_blocks_check(base_t *base, size_t alignment) {
+	for (szind_t i = 0; i < SC_NSIZES; i++) {
+		expect_b_eq(fb_get(base->avail_bitmap, SC_NSIZES, i),
+		    !edata_heap_empty(&base->avail[i]),
+		    "Inconsistent availability for heap %u", i);
+	}
 	size_t mapped = 0;
 	for (base_block_t *block = base->blocks; block != NULL;
 	    block = block->next) {
